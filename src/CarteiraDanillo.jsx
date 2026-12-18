@@ -324,7 +324,7 @@ export default function App() {
   const [assets, setAssets] = useState(INITIAL_ASSETS);
   const [transactions, setTransactions] = useState([]);
   const [dividends, setDividends] = useState([]);
-
+  const [portfolioSnapshots, setPortfolioSnapshots] = useState([]);
   const [toast, setToast] = useState(null);
   const [editingStock, setEditingStock] = useState(null);
   const [editingSimpleAsset, setEditingSimpleAsset] = useState(null);
@@ -467,6 +467,19 @@ export default function App() {
           (err) => console.warn('Erro dividends:', err)
         )
       );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'artifacts', appId, 'users', user.uid, 'snapshots'),
+          (snap) => {
+            const list = [];
+            snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+            list.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            setPortfolioSnapshots(list);
+          },
+          (err) => console.warn('Erro snapshots:', err)
+        )
+      );
     } catch (err) {
       console.warn('Falha ao iniciar listeners do Firestore:', err);
     }
@@ -501,7 +514,6 @@ export default function App() {
     try {
       let rate = NaN;
 
-      // Fonte 1: ExchangeRate-API pública (sem chave)
       try {
         const res = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
         if (res.ok) {
@@ -512,7 +524,6 @@ export default function App() {
         // Fallback abaixo
       }
 
-      // Fonte 2: Frankfurter API (BCE)
       if (!Number.isFinite(rate) || rate <= 0) {
         const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=BRL', {
           cache: 'no-store'
@@ -552,7 +563,6 @@ export default function App() {
     }
   }, [showToast, user]);
 
-  // Busca USD/BRL ao vivo ao abrir e a cada 5 minutos (quando autoSyncSheet estiver ativo)
   useEffect(() => {
     if (typeof fetch === 'function') {
       fetchLiveUsdBrl(true);
@@ -569,7 +579,6 @@ export default function App() {
   const fetchLiveIpca12m = useCallback(async (silent = false) => {
     setSyncingIpca(true);
     try {
-      // SGS 433: IPCA mensal (%) - Banco Central do Brasil
       const res = await fetch(
         'https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados/ultimos/12?formato=json',
         { cache: 'no-store' }
@@ -618,7 +627,6 @@ export default function App() {
     }
   }, [showToast, user]);
 
-  // Busca IPCA 12m ao vivo ao abrir e a cada 12 horas
   useEffect(() => {
     if (typeof fetch === 'function') {
       fetchLiveIpca12m(true);
@@ -677,7 +685,6 @@ export default function App() {
       return b.gordonIpca - a.gordonIpca;
     });
 
-    // Seleção 6: até 1 por setor, 2 apenas em Outros
     const sectorCount = {};
     const selecionadasSet = new Set();
     for (const item of calc) {
@@ -807,9 +814,6 @@ export default function App() {
     const totalCusto = items.reduce((s, i) => s + i.custoBRL, 0);
     const totalResultado = totalValorMercado - totalCusto;
     const totalResultadoPct = totalCusto > 0 ? totalResultado / totalCusto : 0;
-    const totalProventos = items.reduce((s, i) => s + i.proventosBRL, 0);
-    const retornoTotalBRL = totalResultado + totalProventos;
-    const retornoTotalPct = totalCusto > 0 ? retornoTotalBRL / totalCusto : 0;
 
     const withWeight = items.map((i) => ({
       ...i,
@@ -837,14 +841,60 @@ export default function App() {
       totalCusto,
       totalResultado,
       totalResultadoPct,
-      totalProventos,
-      retornoTotalBRL,
-      retornoTotalPct,
       byClassChart
     };
   }, [assets, transactions, usdRate, settings.targets]);
 
-  // Rentabilidade consolidada por classe (Ações, FIIs, ETFs Internacionais, Tesouro Direto)
+  // Variação do patrimônio entre snapshots (crescimento / queda)
+  const patrimonioVariation = useMemo(() => {
+    const current = consolidatedPortfolio.totalValorMercado;
+    const lastSnap = portfolioSnapshots[portfolioSnapshots.length - 1];
+    if (!lastSnap) {
+      return {
+        hasBaseline: false,
+        diffBRL: 0,
+        diffPct: 0,
+        baselineLabel: null
+      };
+    }
+    const base = Number(lastSnap.totalValorMercado) || 0;
+    const diffBRL = current - base;
+    const diffPct = base > 0 ? diffBRL / base : 0;
+    return {
+      hasBaseline: true,
+      diffBRL,
+      diffPct,
+      baselineLabel: lastSnap.date || 'Último registro'
+    };
+  }, [consolidatedPortfolio.totalValorMercado, portfolioSnapshots]);
+
+  const handleSavePatrimonySnapshot = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const snapId = `snap_${today}`;
+    const payload = {
+      id: snapId,
+      date: today,
+      totalValorMercado: consolidatedPortfolio.totalValorMercado,
+      totalCusto: consolidatedPortfolio.totalCusto,
+      resultadoBRL: consolidatedPortfolio.totalResultado
+    };
+    const nextList = [
+      ...portfolioSnapshots.filter((s) => s.date !== today),
+      payload
+    ].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    setPortfolioSnapshots(nextList);
+
+    if (db && user) {
+      try {
+        await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'snapshots', snapId), payload);
+      } catch (err) {
+        console.warn('Erro ao salvar snapshot:', err);
+      }
+    }
+    showToast(`Marco de patrimônio salvo (${today}).`, 'success');
+  };
+  }, [assets, transactions, usdRate, settings.targets]);
+
   const byClassPerformance = useMemo(() => {
     const classes = Object.keys(CLASS_COLORS);
     const map = {};
@@ -883,12 +933,11 @@ export default function App() {
     });
   }, [consolidatedPortfolio.items]);
 
-  // Projeção automática de proventos (anual e mensal estimados em R$)
   const dividendProjection = useMemo(() => {
     const stockDpaByTicker = new Map(stockRanking.map((s) => [s.ticker, s.dpa]));
-    const selicAnnualRate = 0.1075; // Taxa Selic anual de referência (base 252 dias úteis)
+    const selicAnnualRate = 0.1075;
     const businessDaysPerYear = 252;
-    const businessDaysPerMonth = 21; // ~5 dias úteis/semana (sem sáb/dom)
+    const businessDaysPerMonth = 21;
     const dailySelicRate = Math.pow(1 + selicAnnualRate, 1 / businessDaysPerYear) - 1;
     const treasuryAnnualEffectiveRate = Math.pow(1 + dailySelicRate, businessDaysPerMonth * 12) - 1;
 
@@ -915,7 +964,6 @@ export default function App() {
             annualBRL = item.valorMercadoBRL * defaultYieldByClass.Ações;
           }
         } else if (item.classe === 'Tesouro Direto') {
-          // Rendimento composto apenas em dias úteis (seg-sex, 252 d.u./ano)
           annualBRL = item.valorMercadoBRL * treasuryAnnualEffectiveRate;
           basis = 'Selic 252 d.u.';
         } else {
@@ -960,7 +1008,6 @@ export default function App() {
       settings.sheetUrl || DEFAULT_SHEET_URL,
       settings.sheetGid || DEFAULT_SHEET_GID
     );
-    // Usa o endpoint gviz especificando a aba "2026"
     const csvUrl = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=2026`;
     const res = await fetch(csvUrl, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -968,7 +1015,6 @@ export default function App() {
     return parseSheetDataToMap(text);
   }, [settings.sheetUrl, settings.sheetGid]);
 
-  // Busca cotações dos FIIs na aba Aportes (linhas 23 a 28: Col A = TICKER, Col D = Cotação)
   const fetchFiiSheetMap = useCallback(async () => {
     const { id } = extractSpreadsheetIdAndGid(
       settings.fiiSheetUrl || DEFAULT_FII_SHEET_URL,
@@ -996,7 +1042,6 @@ export default function App() {
     return map;
   }, [settings.fiiSheetUrl, settings.fiiSheetGid]);
 
-  // Busca cotações dos ETFs Internacionais em USD na aba ETFs (A1:B2: Col A = TICKER, Col B = Preço USD)
   const fetchEtfSheetMap = useCallback(async () => {
     const { id } = extractSpreadsheetIdAndGid(
       settings.fiiSheetUrl || DEFAULT_FII_SHEET_URL,
@@ -1203,7 +1248,7 @@ export default function App() {
         const map = await fetchSheetLucroMap();
         if (map[ticker]) sheetData = map[ticker];
       } catch (err) {
-        // Silencioso caso CORS bloqueie; usuário pode sincronizar depois
+        // Silencioso
       }
     }
     const novo = {
@@ -1278,7 +1323,6 @@ export default function App() {
     await saveStateDoc('assets', { items: updatedAssets }, `Ativo ${ticker} removido!`);
   };
 
-  // Recalcula quantidade, custo total e proventos de todos os ativos a partir do histórico
   const recomputeAssetsFromHistory = useCallback((baseAssets, txList, divList) => {
     const map = {};
     for (const a of baseAssets) {
@@ -1290,7 +1334,6 @@ export default function App() {
       };
     }
 
-    // Ordena transações da mais antiga para a mais recente para cálculo correto do PM
     const sortedTx = [...txList].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     for (const tx of sortedTx) {
       const target = map[tx.ticker];
@@ -1544,12 +1587,8 @@ export default function App() {
     { id: 'config', label: 'Dólar & Config', icon: Save }
   ];
 
-  // ============================================================================
-  // RENDER
-  // ============================================================================
   return (
     <div className="min-h-screen bg-[#0b101b] text-slate-100 flex flex-col lg:flex-row font-sans">
-      {/* Toast */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-[60] px-4 py-3 rounded-xl border shadow-2xl flex items-center gap-2.5 text-sm font-medium ${
@@ -1569,7 +1608,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Editar Ação */}
       {editingStock && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-slate-700 rounded-2xl w-full max-w-xl p-6 shadow-2xl">
@@ -1673,7 +1711,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Editar FII / ETF */}
       {editingSimpleAsset && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-slate-700 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
@@ -1730,7 +1767,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: + Novo Ativo */}
       {showNewAssetModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <form
@@ -1803,7 +1839,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Colar CSV/TSV */}
       {showPasteCsvModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-slate-700 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4">
@@ -1843,7 +1878,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Zerar Carteira */}
       {showResetConfirmModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-rose-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
@@ -1873,7 +1907,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Deletar Ativo */}
       {assetToDelete && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#111827] border border-rose-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
@@ -1903,7 +1936,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Header Mobile */}
       <header className="lg:hidden flex items-center justify-between px-4 py-3.5 bg-[#0f1623] border-b border-slate-800">
         <div>
           <h1 className="text-lg font-bold text-white">Carteira Danillo</h1>
@@ -1943,7 +1975,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Sidebar Desktop */}
       <aside className="hidden lg:flex lg:flex-col lg:w-72 bg-[#0f1623] border-r border-slate-800/80 p-5 shrink-0">
         <div className="mb-8 px-2">
           <h1 className="text-xl font-bold text-white tracking-tight">Carteira Danillo</h1>
@@ -1971,10 +2002,8 @@ export default function App() {
         </nav>
       </aside>
 
-      {/* Conteúdo Principal */}
       <main className="flex-1 px-5 py-6 sm:px-8 lg:px-10 overflow-y-auto">
         <div className="max-w-[1600px] mx-auto space-y-6">
-          {/* Topo */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -1994,10 +2023,9 @@ export default function App() {
             </div>
           </div>
 
-          {/* 1. DASHBOARD CONSOLIDADO */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
                   <div className="flex items-center justify-between text-slate-400 text-xs font-medium uppercase">
                     <span>Patrimônio Total</span>
@@ -2022,7 +2050,7 @@ export default function App() {
 
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
                   <div className="flex items-center justify-between text-slate-400 text-xs font-medium uppercase">
-                    <span>Resultado (R$ e %)</span>
+                    <span>Ganho / Perda (vs Custo)</span>
                     {consolidatedPortfolio.totalResultado >= 0 ? (
                       <ArrowUpRight className="w-5 h-5 text-emerald-400" />
                     ) : (
@@ -2034,134 +2062,83 @@ export default function App() {
                       consolidatedPortfolio.totalResultado >= 0 ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
+                    {consolidatedPortfolio.totalResultado >= 0 ? '+' : ''}
                     {fmtBRL(consolidatedPortfolio.totalResultado)}
                   </div>
                   <p className="text-xs text-slate-400 mt-1.5 font-mono">
+                    {consolidatedPortfolio.totalResultadoPct >= 0 ? '+' : ''}
                     {fmtPct(consolidatedPortfolio.totalResultadoPct)} sobre custo
                   </p>
                 </div>
 
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
                   <div className="flex items-center justify-between text-slate-400 text-xs font-medium uppercase">
-                    <span>Proventos Acumulados</span>
-                    <Award className="w-5 h-5 text-amber-400" />
+                    <span>Variação do Patrimônio</span>
+                    {patrimonioVariation.diffBRL >= 0 ? (
+                      <ArrowUpRight className="w-5 h-5 text-cyan-400" />
+                    ) : (
+                      <ArrowDownRight className="w-5 h-5 text-rose-400" />
+                    )}
                   </div>
-                  <div className="text-3xl font-bold text-amber-400 font-mono mt-2.5">
-                    {fmtBRL(consolidatedPortfolio.totalProventos)}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1.5">Dividendos, JCP e rendimentos</p>
-                </div>
-
-                <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
-                  <div className="flex items-center justify-between text-slate-400 text-xs font-medium uppercase">
-                    <span>Retorno Total</span>
-                    <TrendingUp className="w-5 h-5 text-cyan-400" />
-                  </div>
-                  <div
-                    className={`text-3xl font-bold font-mono mt-2.5 ${
-                      consolidatedPortfolio.retornoTotalBRL >= 0 ? 'text-cyan-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {fmtBRL(consolidatedPortfolio.retornoTotalBRL)}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1.5 font-mono">
-                    {fmtPct(consolidatedPortfolio.retornoTotalPct)} (Resultado + Proventos)
-                  </p>
-                </div>
-
-                <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
-                  <div className="flex items-center justify-between text-slate-400 text-xs font-medium uppercase">
-                    <span>Câmbio USD/BRL</span>
-                    <DollarSign className="w-5 h-5 text-purple-400" />
-                  </div>
-                  <div className="text-3xl font-bold text-white font-mono mt-2.5">
-                    R$ {usdRate.toFixed(4)}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1.5">
-                    Cotação ao vivo (com atualização automática)
-                  </p>
+                  {patrimonioVariation.hasBaseline ? (
+                    <>
+                      <div
+                        className={`text-3xl font-bold font-mono mt-2.5 ${
+                          patrimonioVariation.diffBRL >= 0 ? 'text-cyan-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {patrimonioVariation.diffBRL >= 0 ? '+' : ''}
+                        {fmtBRL(patrimonioVariation.diffBRL)}
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1.5 font-mono">
+                        {patrimonioVariation.diffPct >= 0 ? '+' : ''}
+                        {fmtPct(patrimonioVariation.diffPct)} vs {patrimonioVariation.baselineLabel}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-xl font-bold text-slate-300 mt-3">Sem marco salvo</div>
+                      <button
+                        type="button"
+                        onClick={handleSavePatrimonySnapshot}
+                        className="mt-2 text-xs text-cyan-400 hover:underline font-semibold"
+                      >
+                        Salvar marco de hoje
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Projeção Automática de Proventos */}
-              <div className="bg-[#111827] border border-amber-500/25 rounded-2xl p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold text-white text-base flex items-center gap-2">
-                      <Award className="w-4 h-4 text-amber-400" />
-                      Projeção Automática de Proventos
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Estimativa baseada na sua posição atual: DPA projetado (Ações), Selic 252 d.u. (TD, sem sáb/dom) e premissas conservadoras (FIIs 9,5%, ETFs 2%).
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 self-start sm:self-auto">
-                    DY Est.: {fmtPct(dividendProjection.portfolioYieldPct)}
-                  </span>
+              {/* Barra de controle de evolução patrimonial */}
+              <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-400">
+                  {patrimonioVariation.hasBaseline ? (
+                    <span>
+                      Tendência:{' '}
+                      <strong
+                        className={
+                          patrimonioVariation.diffBRL >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }
+                      >
+                        {patrimonioVariation.diffBRL >= 0 ? 'Crescendo' : 'Diminuindo'}
+                      </strong>{' '}
+                      em relação ao marco <span className="font-mono">{patrimonioVariation.baselineLabel}</span>.
+                    </span>
+                  ) : (
+                    <span>Salve um marco de patrimônio para acompanhar se o total está crescendo ou caindo.</span>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs uppercase text-slate-400 font-medium">Renda Mensal Estimada</div>
-                    <div className="text-2xl font-bold text-amber-400 font-mono mt-1.5">
-                      {fmtBRL(dividendProjection.totalMonthlyBRL)}
-                    </div>
-                  </div>
-                  <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs uppercase text-slate-400 font-medium">Renda Anual Estimada</div>
-                    <div className="text-2xl font-bold text-white font-mono mt-1.5">
-                      {fmtBRL(dividendProjection.totalAnnualBRL)}
-                    </div>
-                  </div>
-                  <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs uppercase text-slate-400 font-medium">Ativos Projetados</div>
-                    <div className="text-2xl font-bold text-cyan-400 font-mono mt-1.5">
-                      {dividendProjection.rows.length}
-                    </div>
-                  </div>
-                </div>
-
-                {dividendProjection.rows.length > 0 && (
-                  <div className="overflow-x-auto border border-slate-800/80 rounded-xl">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-900/80 text-slate-400 uppercase tracking-wider text-xs">
-                        <tr>
-                          <th className="px-4 py-3">Ativo</th>
-                          <th className="px-4 py-3">Classe</th>
-                          <th className="px-4 py-3 text-center">Base</th>
-                          <th className="px-4 py-3 text-right">Mercado (R$)</th>
-                          <th className="px-4 py-3 text-right">DY Est.</th>
-                          <th className="px-4 py-3 text-right">Mensal Est.</th>
-                          <th className="px-4 py-3 text-right">Anual Est.</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/70 font-mono">
-                        {dividendProjection.rows.map((row) => (
-                          <tr key={row.id} className="hover:bg-slate-800/40">
-                            <td className="px-4 py-3 font-bold text-white font-sans">{row.ticker}</td>
-                            <td className="px-4 py-3 text-slate-300 font-sans">{row.classe}</td>
-                            <td className="px-4 py-3 text-center font-sans">
-                              <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-slate-700">
-                                {row.basis}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-right text-slate-300">{fmtBRL(row.valorMercadoBRL)}</td>
-                            <td className="px-4 py-3 text-right text-cyan-400">{fmtPct(row.yieldOnMarket)}</td>
-                            <td className="px-4 py-3 text-right text-amber-400 font-semibold">
-                              {fmtBRL(row.monthlyBRL)}
-                            </td>
-                            <td className="px-4 py-3 text-right text-white font-semibold">
-                              {fmtBRL(row.annualBRL)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={handleSavePatrimonySnapshot}
+                  className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Registrar Marco Atual
+                </button>
               </div>
 
-              {/* Gráficos */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6">
                   <h3 className="font-semibold text-white text-base mb-4 flex items-center gap-2">
@@ -2210,64 +2187,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Tabela Consolidada */}
-              <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
-                <div className="p-6 border-b border-slate-800">
-                  <h3 className="font-semibold text-white text-base">Rentabilidade por Classe</h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Comparativo de custo, valor de mercado, ganho de capital e retorno total (com proventos) em R$.
-                  </p>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-900/70 text-slate-400 uppercase tracking-wider text-xs">
-                      <tr>
-                        <th className="px-4 py-3.5">Classe</th>
-                        <th className="px-4 py-3.5 text-center">Ativos</th>
-                        <th className="px-4 py-3.5 text-right">Custo (R$)</th>
-                        <th className="px-4 py-3.5 text-right">Mercado (R$)</th>
-                        <th className="px-4 py-3.5 text-right">Ganho Capital</th>
-                        <th className="px-4 py-3.5 text-right">Proventos</th>
-                        <th className="px-4 py-3.5 text-right">Retorno Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/70 font-mono">
-                      {byClassPerformance.map((row) => (
-                        <tr key={row.classe} className="hover:bg-slate-800/40">
-                          <td className="px-4 py-3.5 font-bold text-white font-sans flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: row.color }}
-                            />
-                            {row.classe}
-                          </td>
-                          <td className="px-4 py-3.5 text-center text-slate-300">{row.qtdAtivos}</td>
-                          <td className="px-4 py-3.5 text-right text-slate-300">{fmtBRL(row.custoBRL)}</td>
-                          <td className="px-4 py-3.5 text-right text-white font-semibold">{fmtBRL(row.valorMercadoBRL)}</td>
-                          <td
-                            className={`px-4 py-3.5 text-right font-semibold ${
-                              row.resultadoBRL >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {fmtBRL(row.resultadoBRL)}
-                            <div className="text-[11px] opacity-80">{fmtPct(row.resultadoPct)}</div>
-                          </td>
-                          <td className="px-4 py-3.5 text-right text-amber-400">{fmtBRL(row.proventosBRL)}</td>
-                          <td
-                            className={`px-4 py-3.5 text-right font-bold ${
-                              row.retornoTotalBRL >= 0 ? 'text-cyan-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {fmtBRL(row.retornoTotalBRL)}
-                            <div className="text-[11px] opacity-80">{fmtPct(row.retornoTotalPct)}</div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
               <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                 <div className="p-6 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -2296,15 +2215,14 @@ export default function App() {
                         <th className="px-4 py-3.5 text-right">PM (R$)</th>
                         <th className="px-4 py-3.5 text-right">Cotação (R$)</th>
                         <th className="px-4 py-3.5 text-right">Mercado (R$)</th>
-                        <th className="px-4 py-3.5 text-right">Resultado</th>
+                        <th className="px-4 py-3.5 text-right">Ganho / Perda</th>
                         <th className="px-4 py-3.5 text-right">Peso</th>
-                        <th className="px-4 py-3.5 text-right">Proventos</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70 font-mono">
                       {consolidatedPortfolio.items.filter((i) => i.qtd > 0).length === 0 && (
                         <tr>
-                          <td colSpan={11} className="px-6 py-10 text-center text-slate-400 font-sans text-sm">
+                          <td colSpan={10} className="px-6 py-10 text-center text-slate-400 font-sans text-sm">
                             Sua carteira consolidada está zerada. Registre compras na aba{' '}
                             <button
                               onClick={() => setActiveTab('lancamentos')}
@@ -2343,11 +2261,14 @@ export default function App() {
                                 item.resultadoBRL >= 0 ? 'text-emerald-400' : 'text-rose-400'
                               }`}
                             >
+                              {item.resultadoBRL >= 0 ? '+' : ''}
                               {fmtBRL(item.resultadoBRL)}
-                              <div className="text-[11px] opacity-80">{fmtPct(item.resultadoPct)}</div>
+                              <div className="text-[11px] opacity-80">
+                                {item.resultadoPct >= 0 ? '+' : ''}
+                                {fmtPct(item.resultadoPct)}
+                              </div>
                             </td>
                             <td className="px-4 py-3.5 text-right text-slate-300">{fmtPct(item.peso, 1)}</td>
-                            <td className="px-4 py-3.5 text-right text-amber-400">{fmtBRL(item.proventosBRL)}</td>
                           </tr>
                         ))}
                     </tbody>
@@ -2357,7 +2278,6 @@ export default function App() {
             </div>
           )}
 
-          {/* 2. TERMINAL DE AÇÕES */}
           {activeTab === 'acoes' && (
             <div className="space-y-6">
               <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -2418,7 +2338,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Filtro por Setor */}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-slate-400 uppercase font-semibold mr-1">Filtrar Setor:</span>
                 {availableSectors.map((sec) => (
@@ -2436,7 +2355,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Cards Seleção 6 */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                 {selecao6.map((st, idx) => (
                   <div
@@ -2466,7 +2384,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Tabela Completa de Ações */}
               <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -2550,7 +2467,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* FIIs e ETFs Internacionais */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="p-5 border-b border-slate-800 flex items-center justify-between">
@@ -2639,7 +2555,6 @@ export default function App() {
             </div>
           )}
 
-          {/* 3. PLANO DE APORTES */}
           {activeTab === 'aportes' && (() => {
             const aporteTotal = Number(settings.monthlyContribution) || 0;
             const orcAcoesBase = aporteTotal * (settings.targets?.['Ações'] || 0.25);
@@ -2647,8 +2562,6 @@ export default function App() {
             const orcEtfsBase = aporteTotal * (settings.targets?.['ETFs Internacionais'] || 0.15);
             const orcTesouroBase = aporteTotal * (settings.targets?.['Tesouro Direto'] || 0.35);
 
-            // Função que distribui o orçamento de forma equilibrada entre os ativos do bloco
-            // e tenta usar o máximo possível do saldo dentro do próprio bloco
             const allocateBalancedBlock = (list, budget) => {
               if (!list.length || budget <= 0) {
                 return { rows: [], totalQtd: 0, totalUsado: 0, leftover: budget };
@@ -2671,8 +2584,6 @@ export default function App() {
               let usedSum = rows.reduce((s, r) => s + r.usado, 0);
               let leftover = Math.max(0, budget - usedSum);
 
-              // Segunda passada: aloca o saldo restante comprando cotas extras
-              // sempre priorizando o ativo com MENOR valor usado para manter o bloco equilibrado
               let safety = 0;
               while (safety < 500) {
                 safety++;
@@ -2688,7 +2599,6 @@ export default function App() {
               const totalQtd = rows.reduce((s, r) => s + r.qtd, 0);
               const totalUsado = rows.reduce((s, r) => s + r.usado, 0);
 
-              // Calcula saldo residual de cada linha após a alocação
               let runningSaldo = leftover;
               const finalRows = rows.map((r, idx) => ({
                 ...r,
@@ -2760,7 +2670,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Distribuição por Classe */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <div className="bg-[#111827] border border-blue-500/30 rounded-2xl p-5">
                     <div className="text-xs uppercase text-slate-400 font-semibold">Tesouro Direto (c/ sobras)</div>
@@ -2792,7 +2701,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Tabela Ações — Seleção 6 */}
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="p-5 border-b border-slate-800 flex items-center justify-between">
                     <h4 className="font-semibold text-white">Ações — Seleção 6 (Equilibrado)</h4>
@@ -2849,7 +2757,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Tabela FIIs */}
                 <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="p-5 border-b border-slate-800 flex items-center justify-between">
                     <h4 className="font-semibold text-white">FIIs — {fiiAlloc.rows.length} fundos (Equilibrado)</h4>
@@ -2894,7 +2801,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Tabela ETFs Internacionais & Tesouro Direto */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div className="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
                     <div className="p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -2988,7 +2894,6 @@ export default function App() {
             );
           })()}
 
-          {/* 4. COMPRAS & PROVENTOS */}
           {activeTab === 'lancamentos' && (
             <div className="space-y-4">
               <div className="bg-[#111827] border border-cyan-500/25 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -3008,151 +2913,268 @@ export default function App() {
                 </button>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <form onSubmit={handleAddBuy} className="bg-[#111827] border border-slate-800 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-white">
-                    {editingTxId ? 'Editar Ordem' : 'Registrar Compra / Venda'}
-                  </h3>
-                  {editingTxId && (
+                <form onSubmit={handleAddBuy} className="bg-[#111827] border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-bold text-white">
+                      {editingTxId ? 'Editar Ordem' : 'Registrar Compra / Venda'}
+                    </h3>
+                    {editingTxId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTxId(null);
+                          setBuyForm({
+                            date: new Date().toISOString().slice(0, 10),
+                            ticker: assets[0]?.ticker || 'LEVE3',
+                            operacao: 'COMPRA',
+                            qtd: '',
+                            price: ''
+                          });
+                        }}
+                        className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancelar edição
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900 rounded-xl border border-slate-800">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingTxId(null);
-                        setBuyForm({
-                          date: new Date().toISOString().slice(0, 10),
-                          ticker: assets[0]?.ticker || 'LEVE3',
-                          operacao: 'COMPRA',
-                          qtd: '',
-                          price: ''
-                        });
-                      }}
-                      className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                      onClick={() => setBuyForm({ ...buyForm, operacao: 'COMPRA' })}
+                      className={`py-2 rounded-lg text-xs font-bold transition ${
+                        buyForm.operacao === 'COMPRA'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
                     >
-                      <X className="w-3.5 h-3.5" /> Cancelar edição
+                      COMPRA
                     </button>
-                  )}
-                </div>
-
-                {/* Seletor Compra / Venda */}
-                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900 rounded-xl border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setBuyForm({ ...buyForm, operacao: 'COMPRA' })}
-                    className={`py-2 rounded-lg text-xs font-bold transition ${
-                      buyForm.operacao === 'COMPRA'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    COMPRA
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBuyForm({ ...buyForm, operacao: 'VENDA' })}
-                    className={`py-2 rounded-lg text-xs font-bold transition ${
-                      buyForm.operacao === 'VENDA'
-                        ? 'bg-rose-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    VENDA
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <label className="text-slate-400 block mb-1">Data</label>
-                    <input
-                      type="date"
-                      value={buyForm.date}
-                      onChange={(e) => setBuyForm({ ...buyForm, date: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Ativo</label>
-                    <select
-                      value={buyForm.ticker}
-                      onChange={(e) => setBuyForm({ ...buyForm, ticker: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                    <button
+                      type="button"
+                      onClick={() => setBuyForm({ ...buyForm, operacao: 'VENDA' })}
+                      className={`py-2 rounded-lg text-xs font-bold transition ${
+                        buyForm.operacao === 'VENDA'
+                          ? 'bg-rose-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
                     >
-                      {assets.map((a) => (
-                        <option key={a.id} value={a.ticker}>
-                          {a.ticker} ({a.classe} - {a.moeda})
-                        </option>
-                      ))}
-                    </select>
+                      VENDA
+                    </button>
                   </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Quantidade</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={buyForm.qtd}
-                      onChange={(e) => setBuyForm({ ...buyForm, qtd: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <label className="text-slate-400 block mb-1">Data</label>
+                      <input
+                        type="date"
+                        value={buyForm.date}
+                        onChange={(e) => setBuyForm({ ...buyForm, date: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Ativo</label>
+                      <select
+                        value={buyForm.ticker}
+                        onChange={(e) => setBuyForm({ ...buyForm, ticker: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                      >
+                        {assets.map((a) => (
+                          <option key={a.id} value={a.ticker}>
+                            {a.ticker} ({a.classe} - {a.moeda})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Quantidade</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        required
+                        value={buyForm.qtd}
+                        onChange={(e) => setBuyForm({ ...buyForm, qtd: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Preço Unitário</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        required
+                        value={buyForm.price}
+                        onChange={(e) => setBuyForm({ ...buyForm, price: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Preço Unitário</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={buyForm.price}
-                      onChange={(e) => setBuyForm({ ...buyForm, price: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
-                    />
+                  <button
+                    type="submit"
+                    className={`w-full py-2.5 rounded-xl text-white text-sm font-semibold transition ${
+                      buyForm.operacao === 'VENDA'
+                        ? 'bg-rose-600 hover:bg-rose-500'
+                        : 'bg-emerald-600 hover:bg-emerald-500'
+                    }`}
+                  >
+                    {editingTxId
+                      ? 'Atualizar Ordem'
+                      : buyForm.operacao === 'VENDA'
+                      ? 'Salvar Venda'
+                      : 'Salvar Compra'}
+                  </button>
+                  <div className="pt-4 border-t border-slate-800 space-y-2 max-h-72 overflow-y-auto">
+                    {transactions.length === 0 && (
+                      <p className="text-xs text-slate-500 text-center">Nenhuma ordem registrada.</p>
+                    )}
+                    {transactions.map((t) => {
+                      const isSell = t.operacao === 'VENDA';
+                      return (
+                        <div
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 text-xs bg-slate-900/60 p-2.5 rounded-lg font-mono border border-slate-800/80"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-sans ${
+                                  isSell
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                }`}
+                              >
+                                {isSell ? 'VENDA' : 'COMPRA'}
+                              </span>
+                              <span className="text-slate-400">{t.date}</span>
+                              <strong className="text-white">{t.ticker}</strong>
+                            </div>
+                            <div className={`mt-1 ${isSell ? 'text-rose-400' : 'text-emerald-400'}`}>
+                              {t.qtd} x {t.moeda === 'USD' ? fmtUSD(t.price) : fmtBRL(t.price)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEditTx(t)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                              title="Editar"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTx(t)}
+                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300"
+                              title="Deletar"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
-                <button
-                  type="submit"
-                  className={`w-full py-2.5 rounded-xl text-white text-sm font-semibold transition ${
-                    buyForm.operacao === 'VENDA'
-                      ? 'bg-rose-600 hover:bg-rose-500'
-                      : 'bg-emerald-600 hover:bg-emerald-500'
-                  }`}
-                >
-                  {editingTxId
-                    ? 'Atualizar Ordem'
-                    : buyForm.operacao === 'VENDA'
-                    ? 'Salvar Venda'
-                    : 'Salvar Compra'}
-                </button>
-                <div className="pt-4 border-t border-slate-800 space-y-2 max-h-72 overflow-y-auto">
-                  {transactions.length === 0 && (
-                    <p className="text-xs text-slate-500 text-center">Nenhuma ordem registrada.</p>
-                  )}
-                  {transactions.map((t) => {
-                    const isSell = t.operacao === 'VENDA';
-                    return (
+                </form>
+
+                <form onSubmit={handleAddDividend} className="bg-[#111827] border border-slate-800 rounded-2xl p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-bold text-white">
+                      {editingDivId ? 'Editar Provento' : 'Registrar Provento'}
+                    </h3>
+                    {editingDivId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingDivId(null);
+                          setDivForm({
+                            date: new Date().toISOString().slice(0, 10),
+                            ticker: assets[0]?.ticker || 'BBSE3',
+                            amount: '',
+                            tipo: 'Dividendo'
+                          });
+                        }}
+                        className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancelar edição
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <label className="text-slate-400 block mb-1">Data</label>
+                      <input
+                        type="date"
+                        value={divForm.date}
+                        onChange={(e) => setDivForm({ ...divForm, date: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Ativo</label>
+                      <select
+                        value={divForm.ticker}
+                        onChange={(e) => setDivForm({ ...divForm, ticker: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                      >
+                        {assets.map((a) => (
+                          <option key={a.id} value={a.ticker}>
+                            {a.ticker} ({a.moeda})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Tipo</label>
+                      <select
+                        value={divForm.tipo}
+                        onChange={(e) => setDivForm({ ...divForm, tipo: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
+                      >
+                        <option value="Dividendo">Dividendo</option>
+                        <option value="JCP">JCP</option>
+                        <option value="Rendimento FII">Rendimento FII</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-slate-400 block mb-1">Valor Líquido</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        required
+                        value={divForm.amount}
+                        onChange={(e) => setDivForm({ ...divForm, amount: e.target.value })}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold"
+                  >
+                    {editingDivId ? 'Atualizar Provento' : 'Salvar Provento'}
+                  </button>
+                  <div className="pt-4 border-t border-slate-800 space-y-2 max-h-72 overflow-y-auto">
+                    {dividends.length === 0 && (
+                      <p className="text-xs text-slate-500 text-center">Nenhum provento registrado.</p>
+                    )}
+                    {dividends.map((d) => (
                       <div
-                        key={t.id}
+                        key={d.id}
                         className="flex items-center justify-between gap-2 text-xs bg-slate-900/60 p-2.5 rounded-lg font-mono border border-slate-800/80"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-sans ${
-                                isSell
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                              }`}
-                            >
-                              {isSell ? 'VENDA' : 'COMPRA'}
-                            </span>
-                            <span className="text-slate-400">{t.date}</span>
-                            <strong className="text-white">{t.ticker}</strong>
-                          </div>
-                          <div className={`mt-1 ${isSell ? 'text-rose-400' : 'text-emerald-400'}`}>
-                            {t.qtd} x {t.moeda === 'USD' ? fmtUSD(t.price) : fmtBRL(t.price)}
+                          <span className="text-slate-400">{d.date}</span>{' '}
+                          <strong className="text-white">{d.ticker}</strong>{' '}
+                          <span className="text-slate-400 font-sans">({d.tipo})</span>
+                          <div className="text-amber-400 mt-0.5">
+                            {d.moeda === 'USD' ? fmtUSD(d.amount) : fmtBRL(d.amount)}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleEditTx(t)}
+                            onClick={() => handleEditDiv(d)}
                             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
                             title="Editar"
                           >
@@ -3160,7 +3182,7 @@ export default function App() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteTx(t)}
+                            onClick={() => handleDeleteDiv(d)}
                             className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300"
                             title="Deletar"
                           >
@@ -3168,132 +3190,13 @@ export default function App() {
                           </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </form>
-
-              <form onSubmit={handleAddDividend} className="bg-[#111827] border border-slate-800 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold text-white">
-                    {editingDivId ? 'Editar Provento' : 'Registrar Provento'}
-                  </h3>
-                  {editingDivId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingDivId(null);
-                        setDivForm({
-                          date: new Date().toISOString().slice(0, 10),
-                          ticker: assets[0]?.ticker || 'BBSE3',
-                          amount: '',
-                          tipo: 'Dividendo'
-                        });
-                      }}
-                      className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
-                    >
-                      <X className="w-3.5 h-3.5" /> Cancelar edição
-                    </button>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <label className="text-slate-400 block mb-1">Data</label>
-                    <input
-                      type="date"
-                      value={divForm.date}
-                      onChange={(e) => setDivForm({ ...divForm, date: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                    />
+                    ))}
                   </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Ativo</label>
-                    <select
-                      value={divForm.ticker}
-                      onChange={(e) => setDivForm({ ...divForm, ticker: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                    >
-                      {assets.map((a) => (
-                        <option key={a.id} value={a.ticker}>
-                          {a.ticker} ({a.moeda})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Tipo</label>
-                    <select
-                      value={divForm.tipo}
-                      onChange={(e) => setDivForm({ ...divForm, tipo: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white"
-                    >
-                      <option value="Dividendo">Dividendo</option>
-                      <option value="JCP">JCP</option>
-                      <option value="Rendimento FII">Rendimento FII</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-slate-400 block mb-1">Valor Líquido</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={divForm.amount}
-                      onChange={(e) => setDivForm({ ...divForm, amount: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold"
-                >
-                  {editingDivId ? 'Atualizar Provento' : 'Salvar Provento'}
-                </button>
-                <div className="pt-4 border-t border-slate-800 space-y-2 max-h-72 overflow-y-auto">
-                  {dividends.length === 0 && (
-                    <p className="text-xs text-slate-500 text-center">Nenhum provento registrado.</p>
-                  )}
-                  {dividends.map((d) => (
-                    <div
-                      key={d.id}
-                      className="flex items-center justify-between gap-2 text-xs bg-slate-900/60 p-2.5 rounded-lg font-mono border border-slate-800/80"
-                    >
-                      <div className="min-w-0">
-                        <span className="text-slate-400">{d.date}</span>{' '}
-                        <strong className="text-white">{d.ticker}</strong>{' '}
-                        <span className="text-slate-400 font-sans">({d.tipo})</span>
-                        <div className="text-amber-400 mt-0.5">
-                          {d.moeda === 'USD' ? fmtUSD(d.amount) : fmtBRL(d.amount)}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleEditDiv(d)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
-                          title="Editar"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDiv(d)}
-                          className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300"
-                          title="Deletar"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </form>
-            </div>
+                </form>
+              </div>
             </div>
           )}
 
-          {/* 5. DÓLAR & CONFIG */}
           {activeTab === 'config' && (
             <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 max-w-2xl space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
