@@ -168,7 +168,16 @@
 // ... existing code ...
           {activeTab === 'config' && (
             <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 max-w-2xl space-y-4">
-// ... existing code ...
+              {
+            </div>
+          )}
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
             </div>
           )}
             </>
