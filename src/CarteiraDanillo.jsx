@@ -168,16 +168,31 @@
 // ... existing code ...
           {activeTab === 'config' && (
             <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 max-w-2xl space-y-4">
-              {
-            </div>
-          )}
-            </>
-          )}
-        </div>
-      </main>
-    </div>
-  );
-}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-white">Conta Google &amp; Sincronização</h3>
+                  <p className="text-xs text-slate-400">
+                    {user ? `Conectado como ${user.email || user.uid}` : 'Desconectado'}
+                  </p>
+                </div>
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogout}
+                    className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition"
+                  >
+                    Sair e zerar dados
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+                  >
+                    Entrar com Google
+                  </button>
+                )}
+              </div>
             </div>
           )}
             </>
