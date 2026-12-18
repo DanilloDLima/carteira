@@ -132,6 +132,36 @@ const INITIAL_SETTINGS = {
   }
 };
 
+const STORAGE_KEYS = {
+  settings: 'carteira_danillo_settings_v1',
+  assets: 'carteira_danillo_assets_v1',
+  transactions: 'carteira_danillo_transactions_v1',
+  dividends: 'carteira_danillo_dividends_v1',
+  snapshots: 'carteira_danillo_snapshots_v1'
+};
+
+function readLocalStorage(key, fallback) {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch (err) {
+    console.warn(`Erro ao ler localStorage (${key}):`, err);
+    return fallback;
+  }
+}
+
+function writeLocalStorage(key, value) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) {
+    console.warn(`Erro ao salvar localStorage (${key}):`, err);
+  }
+}
+
 // Carteira consolidada inicia ZERADA (qtd: 0, custoTotalOriginal: 0, proventosOriginal: 0)
 const INITIAL_ASSETS = [
   { id: 'BBSE3', ticker: 'BBSE3', classe: 'Ações', setor: 'Seguros', moeda: 'BRL', qtd: 0, custoTotalOriginal: 0, cotacaoOriginal: 35.54, proventosOriginal: 0, roe: 0.6653, papeis: 1941400000, lucroProj: 8740000000, payout: 0.6969, dyExigido: 0.06 },
@@ -320,11 +350,18 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [settings, setSettings] = useState(INITIAL_SETTINGS);
-  const [assets, setAssets] = useState(INITIAL_ASSETS);
-  const [transactions, setTransactions] = useState([]);
-  const [dividends, setDividends] = useState([]);
-  const [portfolioSnapshots, setPortfolioSnapshots] = useState([]);
+  const [settings, setSettings] = useState(() => ({
+    ...INITIAL_SETTINGS,
+    ...readLocalStorage(STORAGE_KEYS.settings, {})
+  }));
+  const [assets, setAssets] = useState(() => readLocalStorage(STORAGE_KEYS.assets, INITIAL_ASSETS));
+  const [transactions, setTransactions] = useState(() =>
+    readLocalStorage(STORAGE_KEYS.transactions, [])
+  );
+  const [dividends, setDividends] = useState(() => readLocalStorage(STORAGE_KEYS.dividends, []));
+  const [portfolioSnapshots, setPortfolioSnapshots] = useState(() =>
+    readLocalStorage(STORAGE_KEYS.snapshots, [])
+  );
   const [toast, setToast] = useState(null);
   const [editingStock, setEditingStock] = useState(null);
   const [editingSimpleAsset, setEditingSimpleAsset] = useState(null);
@@ -424,7 +461,13 @@ export default function App() {
         onSnapshot(
           doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'settings'),
           (snap) => {
-            if (snap.exists()) setSettings((prev) => ({ ...prev, ...snap.data() }));
+            if (snap.exists()) {
+              setSettings((prev) => {
+                const merged = { ...prev, ...snap.data() };
+                writeLocalStorage(STORAGE_KEYS.settings, merged);
+                return merged;
+              });
+            }
           },
           (err) => console.warn('Erro settings:', err)
         )
@@ -435,7 +478,9 @@ export default function App() {
           doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'assets'),
           (snap) => {
             if (snap.exists() && Array.isArray(snap.data().items)) {
-              setAssets(snap.data().items);
+              const items = snap.data().items;
+              setAssets(items);
+              writeLocalStorage(STORAGE_KEYS.assets, items);
             }
           },
           (err) => console.warn('Erro assets:', err)
@@ -450,6 +495,7 @@ export default function App() {
             snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
             list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             setTransactions(list);
+            writeLocalStorage(STORAGE_KEYS.transactions, list);
           },
           (err) => console.warn('Erro transactions:', err)
         )
@@ -463,6 +509,7 @@ export default function App() {
             snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
             list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             setDividends(list);
+            writeLocalStorage(STORAGE_KEYS.dividends, list);
           },
           (err) => console.warn('Erro dividends:', err)
         )
@@ -476,6 +523,7 @@ export default function App() {
             snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
             list.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
             setPortfolioSnapshots(list);
+            writeLocalStorage(STORAGE_KEYS.snapshots, list);
           },
           (err) => console.warn('Erro snapshots:', err)
         )
@@ -496,6 +544,10 @@ export default function App() {
   }, [user]);
 
   const saveStateDoc = async (docName, payload, msg) => {
+    if (docName === 'settings') writeLocalStorage(STORAGE_KEYS.settings, payload);
+    if (docName === 'assets' && Array.isArray(payload?.items)) {
+      writeLocalStorage(STORAGE_KEYS.assets, payload.items);
+    }
     if (db && user) {
       try {
         await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'state', docName), payload);
@@ -883,6 +935,7 @@ export default function App() {
       payload
     ].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     setPortfolioSnapshots(nextList);
+    writeLocalStorage(STORAGE_KEYS.snapshots, nextList);
 
     if (db && user) {
       try {
@@ -1393,6 +1446,8 @@ export default function App() {
     const updatedAssets = recomputeAssetsFromHistory(assets, nextTxList, dividends);
     setAssets(updatedAssets);
     setTransactions(nextTxList);
+    writeLocalStorage(STORAGE_KEYS.assets, updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.transactions, nextTxList);
     setBuyForm({
       date: new Date().toISOString().slice(0, 10),
       ticker: targetAsset.ticker,
@@ -1431,6 +1486,8 @@ export default function App() {
     const updatedAssets = recomputeAssetsFromHistory(assets, nextTxList, dividends);
     setTransactions(nextTxList);
     setAssets(updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.assets, updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.transactions, nextTxList);
     if (editingTxId === tx.id) {
       setEditingTxId(null);
       setBuyForm({
@@ -1477,6 +1534,8 @@ export default function App() {
     const updatedAssets = recomputeAssetsFromHistory(assets, transactions, nextDivList);
     setAssets(updatedAssets);
     setDividends(nextDivList);
+    writeLocalStorage(STORAGE_KEYS.assets, updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.dividends, nextDivList);
     setDivForm({
       date: new Date().toISOString().slice(0, 10),
       ticker: targetAsset.ticker,
@@ -1513,6 +1572,8 @@ export default function App() {
     const updatedAssets = recomputeAssetsFromHistory(assets, transactions, nextDivList);
     setDividends(nextDivList);
     setAssets(updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.assets, updatedAssets);
+    writeLocalStorage(STORAGE_KEYS.dividends, nextDivList);
     if (editingDivId === d.id) {
       setEditingDivId(null);
       setDivForm({
@@ -1561,6 +1622,8 @@ export default function App() {
 
     setAssets(recomputed);
     setTransactions(nextTxList);
+    writeLocalStorage(STORAGE_KEYS.assets, recomputed);
+    writeLocalStorage(STORAGE_KEYS.transactions, nextTxList);
 
     if (db && user) {
       try {
