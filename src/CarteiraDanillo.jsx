@@ -18,7 +18,6 @@ import {
   Wallet,
   Briefcase,
   TrendingUp,
-  TrendingDown,
   Minus,
   RefreshCw,
   Plus,
@@ -66,14 +65,11 @@ import {
   ClipboardCopy,
   Camera,
   Filter,
-  RotateCcw,
   Link2,
-  Shield,
-  HelpCircle
+  Shield
 } from 'lucide-react';
 import {
   ResponsiveContainer,
-  AreaChart,
   Area,
   Line,
   BarChart,
@@ -179,10 +175,29 @@ const LEGACY_KEYS = [
   'carteira_dividends',
   'carteira_snapshots'
 ];
+
+const DEFAULT_BROKER = 'ITAU';
 const ASSET_CLASSES = ['AÇÃO', 'FII', 'ETF', 'BDR', 'STOCK', 'REIT', 'RENDA FIXA', 'TESOURO RESERVA', 'CRIPTO'];
-const BROKER_SUGGESTIONS = ['XP', 'NuInvest', 'Inter', 'BTG', 'Rico', 'Clear', 'Avenue', 'Nomad', 'Binance'];
+const BROKER_SUGGESTIONS = ['ITAU', 'XP', 'NuInvest', 'Inter', 'BTG', 'Rico', 'Clear', 'Avenue', 'Nomad', 'Binance'];
 const USD_CLASSES = new Set(['STOCK', 'REIT', 'CRIPTO']);
 const MONTH_NAMES_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+// Listas auxiliares para classificação automática precisa de tickers terminados em 11 ou ETFs EUA
+const KNOWN_BR_UNITS = new Set([
+  'TAEE11', 'SAPR11', 'KLBN11', 'SANB11', 'BPAC11', 'ENGI11', 'ALUP11',
+  'IGTI11', 'RNEW11', 'TIET11', 'BRBI11', 'AURE11', 'SULA11', 'BIDI11'
+]);
+const KNOWN_BR_ETFS = new Set([
+  'BOVA11', 'IVVB11', 'SMAL11', 'HASH11', 'DIVO11', 'WRLD11', 'NASD11',
+  'SPXI11', 'GOLD11', 'IMAB11', 'B5P211', 'LFTS11', 'FIXA11', 'XINA11',
+  'TECK11', 'FIND11', 'MATB11', 'PIBB11', 'BRAX11', 'ECOO11', 'BOVV11',
+  'BOVB11', 'NDIV11'
+]);
+const KNOWN_US_ETFS = new Set([
+  'VOO', 'SCHD', 'VT', 'VTI', 'QQQ', 'QQQM', 'SPY', 'IVV', 'VNQ', 'VXUS',
+  'JEPI', 'JEPQ', 'SGOV', 'BND', 'SHV', 'VYM', 'VIG', 'XLF', 'XLK', 'SMH',
+  'SOXX', 'BIL', 'TLT', 'GLD', 'IAU'
+]);
 
 const CLASS_COLORS = {
   'AÇÃO': '#10b981',
@@ -245,6 +260,7 @@ const CLASS_LABELS = {
 };
 
 const INITIAL_SETTINGS = {
+  defaultBroker: DEFAULT_BROKER,
   usdBrl: 5.75,
   ipca12m: 4.5,
   selicAnual: 12.25,
@@ -273,7 +289,7 @@ const INITIAL_SETTINGS = {
   sobrasParaRf: true,
   etfsIntFracionado: true,
   etfsIntConfig: DEFAULT_ETFS_INT,
-  autoSyncSheets: false,
+  autoSyncSheets: true,
   ...DEFAULT_SHEET_CONFIG,
   autoSnapshotOnOpen: false,
   targets: DEFAULT_TARGETS,
@@ -283,17 +299,17 @@ const INITIAL_SETTINGS = {
 
 // Dados fictícios opcionais (carregados SOMENTE se o usuário clicar em "Carregar Exemplo")
 const DEMO_ASSETS = [
-  { id: 'demo-1', ticker: 'PETR4', classe: 'AÇÃO', corretora: 'XP', qtd: 20, pm: 34.5, atual: 38.2, dy: 10.2, teto: 41.0, moeda: 'BRL', setor: 'Petróleo' },
-  { id: 'demo-2', ticker: 'BBAS3', classe: 'AÇÃO', corretora: 'NuInvest', qtd: 25, pm: 25.1, atual: 26.8, dy: 9.6, teto: 32.0, moeda: 'BRL', setor: 'Bancos' },
-  { id: 'demo-3', ticker: 'XPML11', classe: 'FII', corretora: 'XP', qtd: 6, pm: 108.0, atual: 104.5, dy: 10.5, teto: 122.0, moeda: 'BRL', setor: 'Shopping' },
-  { id: 'demo-4', ticker: 'MXRF11', classe: 'FII', corretora: 'NuInvest', qtd: 50, pm: 10.1, atual: 9.75, dy: 12.3, teto: 10.9, moeda: 'BRL', setor: 'Papel' },
+  { id: 'demo-1', ticker: 'PETR4', classe: 'AÇÃO', corretora: 'ITAU', qtd: 20, pm: 34.5, atual: 38.2, dy: 10.2, teto: 41.0, moeda: 'BRL', setor: 'Petróleo' },
+  { id: 'demo-2', ticker: 'BBAS3', classe: 'AÇÃO', corretora: 'ITAU', qtd: 25, pm: 25.1, atual: 26.8, dy: 9.6, teto: 32.0, moeda: 'BRL', setor: 'Bancos' },
+  { id: 'demo-3', ticker: 'XPML11', classe: 'FII', corretora: 'ITAU', qtd: 6, pm: 108.0, atual: 104.5, dy: 10.5, teto: 122.0, moeda: 'BRL', setor: 'Shopping' },
+  { id: 'demo-4', ticker: 'MXRF11', classe: 'FII', corretora: 'ITAU', qtd: 50, pm: 10.1, atual: 9.75, dy: 12.3, teto: 10.9, moeda: 'BRL', setor: 'Papel' },
   { id: 'demo-5', ticker: 'VOO', classe: 'ETF', corretora: 'Avenue', qtd: 0.25, pm: 510.0, atual: 540.0, dy: 1.3, teto: 0, moeda: 'USD', setor: 'S&P 500' },
   { id: 'demo-6', ticker: 'SCHD', classe: 'ETF', corretora: 'Avenue', qtd: 2.0, pm: 26.5, atual: 28.0, dy: 3.5, teto: 0, moeda: 'USD', setor: 'Dividendos EUA' }
 ];
 
 const DEMO_BONDS = [
-  { id: 'demo-b1', nome: 'Tesouro IPCA+ 2035', tipo: 'IPCA+', isReserva: false, corretora: 'XP', dataAplicacao: '2025-03-10', vencimento: '2035-05-15', valorAplicado: 2500, taxa: 6.45 },
-  { id: 'demo-b2', nome: 'Tesouro Reserva (Selic 2029)', tipo: 'RESERVA', isReserva: true, corretora: 'NuInvest', dataAplicacao: '2025-08-05', vencimento: '2029-03-01', valorAplicado: 1500, taxa: 0.1 }
+  { id: 'demo-b1', nome: 'Tesouro IPCA+ 2035', tipo: 'IPCA+', isReserva: false, corretora: 'ITAU', dataAplicacao: '2025-03-10', vencimento: '2035-05-15', valorAplicado: 2500, taxa: 6.45 },
+  { id: 'demo-b2', nome: 'Tesouro Reserva (Selic 2029)', tipo: 'RESERVA', isReserva: true, corretora: 'ITAU', dataAplicacao: '2025-08-05', vencimento: '2029-03-01', valorAplicado: 1500, taxa: 0.1 }
 ];
 
 const DEMO_VALUATION = [
@@ -344,7 +360,7 @@ const NAV_ITEMS = [
 ];
 
 // ============================================================================
-// 3. FUNÇÕES UTILITÁRIAS PURAS (FINANÇAS, DATAS, FORMATADORES, PARSERS)
+// 3. FUNÇÕES UTILITÁRIAS PURAS (FINANÇAS, DATAS, INTEGRAÇÃO CRUZADA, PARSERS)
 // ============================================================================
 
 function generateId(prefix = 'id') {
@@ -363,9 +379,40 @@ function safeNum(val, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function makePositionKey(ticker, corretora) {
+  return `${String(ticker || '').trim().toUpperCase()}|${String(corretora || DEFAULT_BROKER).trim().toUpperCase()}`;
+}
+
 /**
- * Converte números em qualquer padrão: BR ("1.234,56", "1.940.000.000"),
- * US ("1,234.56", "1,940,000,000"), moeda, %, notação científica e sufixos (bi/mi/mil).
+ * Classifica automaticamente um ticker em AÇÃO, FII, ETF ou BDR e define moeda.
+ */
+function inferAssetInfoFromTicker(rawTicker, etfsConfig = []) {
+  const t = String(rawTicker || '').trim().toUpperCase();
+  if (!t) return null;
+  if (KNOWN_BR_UNITS.has(t)) return { classe: 'AÇÃO', moeda: 'BRL', confident: true };
+  if (KNOWN_BR_ETFS.has(t)) return { classe: 'ETF', moeda: 'BRL', confident: true };
+  if (/^[A-Z]{4}(32|33|34|35)$/.test(t)) return { classe: 'BDR', moeda: 'BRL', confident: true };
+  if (/^[A-Z]{4}11[A-Z]?$/.test(t)) return { classe: 'FII', moeda: 'BRL', confident: true };
+  if (/^[A-Z]{4}(3|4|5|6)$/.test(t)) return { classe: 'AÇÃO', moeda: 'BRL', confident: true };
+  const inEtfCfg = (etfsConfig || []).some((e) => String(e.ticker || '').toUpperCase() === t);
+  if (inEtfCfg || KNOWN_US_ETFS.has(t)) return { classe: 'ETF', moeda: 'USD', confident: true };
+  if (/^[A-Z]{2,5}$/.test(t)) return { classe: 'ETF', moeda: 'USD', confident: false };
+  return null;
+}
+
+function isCompleteTickerForAutoLookup(rawTicker, etfsConfig = []) {
+  const t = String(rawTicker || '').trim().toUpperCase();
+  if (!t) return false;
+  if (/^[A-Z]{4}(3|4|5|6|11|32|33|34|35)$/.test(t)) return true;
+  if (/^[A-Z]{4}11[A-Z]$/.test(t)) return true;
+  if (KNOWN_US_ETFS.has(t)) return true;
+  if ((etfsConfig || []).some((e) => String(e.ticker || '').toUpperCase() === t)) return true;
+  return false;
+}
+
+/**
+ * Converte números em qualquer padrão: BR ("1.234,56"), US ("1,234.56"),
+ * moeda, %, notação científica e sufixos (bi/mi/mil).
  */
 function parseLocaleNumber(val, fallback = 0, options = {}) {
   const { integerHint = false } = options;
@@ -799,6 +846,212 @@ function computeFiiValuation(item, settings) {
     margemPct,
     elegivel,
     verdict: elegivel ? 'COMPRA' : 'ACIMA DO TETO'
+  };
+}
+
+/**
+ * Resolve dados vivos cruzados (Single Source of Truth entre Dashboard e Valuation).
+ * Toda vez que um ticker existe em Valuation Ações, Valuation FIIs ou Config ETFs,
+ * o Dashboard herda automaticamente cotação atual, DY projetado, preço-teto e setor.
+ */
+function enrichAssetsWithLiveValuation(assetList, valStockList, valFiiList, etfsConfigList, curSettings) {
+  const rate = safeNum(curSettings?.usdBrl, 5.75);
+  const stockMap = new Map();
+  (valStockList || []).forEach((item) => {
+    const tk = String(item.ticker || '').trim().toUpperCase();
+    if (!tk) return;
+    stockMap.set(tk, { ...item, calc: item.calc || computeGordonValuation(item, curSettings) });
+  });
+
+  const fiiMap = new Map();
+  (valFiiList || []).forEach((item) => {
+    const tk = String(item.ticker || '').trim().toUpperCase();
+    if (!tk) return;
+    fiiMap.set(tk, { ...item, calc: item.calc || computeFiiValuation(item, curSettings) });
+  });
+
+  const etfMap = new Map();
+  (etfsConfigList || []).forEach((item) => {
+    const tk = String(item.ticker || '').trim().toUpperCase();
+    if (!tk) return;
+    etfMap.set(tk, item);
+  });
+
+  return (assetList || []).map((a) => {
+    const tk = String(a.ticker || '').trim().toUpperCase();
+    const qtd = safeNum(a.qtd, 0);
+    const pm = safeNum(a.pm, 0);
+    const rawAtual = safeNum(a.atual, pm);
+    const rawDy = safeNum(a.dy, 0);
+    const rawTeto = safeNum(a.teto, 0);
+    const rawSetor = String(a.setor || '').trim();
+    const moeda = a.moeda || (USD_CLASSES.has(a.classe) ? 'USD' : 'BRL');
+
+    const valStock = stockMap.get(tk);
+    const valFii = fiiMap.get(tk);
+    const etfCfg = etfMap.get(tk);
+
+    let atual = rawAtual;
+    let dy = rawDy;
+    let teto = rawTeto;
+    let setor = rawSetor;
+    let linkedSource = null;
+    let isLivePrice = false;
+    let targetValTab = null;
+
+    if ((a.classe === 'FII' && valFii) || (!valStock && valFii)) {
+      if (safeNum(valFii.cotacao, 0) > 0) {
+        atual = safeNum(valFii.cotacao, 0);
+        isLivePrice = true;
+      }
+      if (safeNum(valFii.calc?.dyProjPct, 0) > 0) {
+        dy = safeNum(valFii.calc.dyProjPct, 0);
+      }
+      if (safeNum(valFii.calc?.precoTeto, 0) > 0) {
+        teto = safeNum(valFii.calc.precoTeto, 0);
+      }
+      if (valFii.segmento && valFii.segmento !== 'FII') {
+        setor = valFii.segmento;
+      } else if (!setor && valFii.segmento) {
+        setor = valFii.segmento;
+      }
+      linkedSource = 'Valuation FIIs';
+      targetValTab = 'fiis';
+    } else if (((a.classe === 'AÇÃO' || a.classe === 'BDR') && valStock) || (valStock && !valFii)) {
+      if (safeNum(valStock.cotacao, 0) > 0) {
+        atual = safeNum(valStock.cotacao, 0);
+        isLivePrice = true;
+      }
+      if (safeNum(valStock.calc?.dyProjPct, 0) > 0) {
+        dy = safeNum(valStock.calc.dyProjPct, 0);
+      }
+      if (safeNum(valStock.calc?.precoTetoBazin, 0) > 0) {
+        teto = safeNum(valStock.calc.precoTetoBazin, 0);
+      }
+      if (valStock.setor && valStock.setor !== 'Geral') {
+        setor = valStock.setor;
+      } else if (!setor && valStock.setor) {
+        setor = valStock.setor;
+      }
+      linkedSource = 'Valuation Ações';
+      targetValTab = 'acoes';
+    } else if (etfCfg && moeda === 'USD' && safeNum(etfCfg.cotacaoUsd, 0) > 0) {
+      atual = safeNum(etfCfg.cotacaoUsd, 0);
+      isLivePrice = true;
+      if (safeNum(etfCfg.dy, 0) > 0) dy = safeNum(etfCfg.dy, 0);
+      if (!setor) setor = 'ETF Internacional';
+      linkedSource = 'Config ETFs';
+      targetValTab = 'etfs';
+    }
+
+    const mult = moeda === 'USD' ? rate : 1;
+    const custoBRL = qtd * pm * mult;
+    const valorBRL = qtd * atual * mult;
+    const lucroBRL = valorBRL - custoBRL;
+    const rentabPct = custoBRL > 0 ? (lucroBRL / custoBRL) * 100 : 0;
+    const rendaAnualBRL = valorBRL * (dy / 100);
+    let statusTeto = 'NEUTRO';
+    if (teto > 0 && atual > 0) {
+      statusTeto = atual <= teto ? 'COMPRA' : 'ACIMA';
+    }
+    const precoIgualPm = !isLivePrice && Math.abs(atual - pm) <= 0.0001 && pm > 0;
+
+    return {
+      ...a,
+      ticker: tk,
+      qtd,
+      pm,
+      atual,
+      dy,
+      teto,
+      moeda,
+      setor,
+      linkedSource,
+      isLivePrice,
+      precoIgualPm,
+      targetValTab,
+      custoBRL,
+      valorBRL,
+      lucroBRL,
+      rentabPct,
+      rendaAnualBRL,
+      statusTeto
+    };
+  });
+}
+
+/**
+ * Recalcula quantidade e preço médio de uma posição (ticker + corretora)
+ * reproduzindo cronologicamente todas as ordens daquela chave.
+ */
+function recomputePositionForKey(key, txList, existingAsset, defaultBroker = DEFAULT_BROKER) {
+  const matching = (txList || [])
+    .map((tx, idx) => ({ tx, idx }))
+    .filter(({ tx }) => makePositionKey(tx.ticker, tx.corretora) === key);
+
+  if (matching.length === 0) {
+    return null;
+  }
+
+  matching.sort((a, b) => {
+    const dc = String(a.tx.data || '').localeCompare(String(b.tx.data || ''));
+    if (dc !== 0) return dc;
+    if (a.tx.tipo !== b.tx.tipo) return a.tx.tipo === 'COMPRA' ? -1 : 1;
+    return a.idx - b.idx;
+  });
+
+  let qtd = 0;
+  let totalCost = 0;
+  let lastPrice = 0;
+  const sampleTx = matching[matching.length - 1].tx;
+  let classe = existingAsset?.classe || sampleTx.classe || 'AÇÃO';
+  const ticker = String(sampleTx.ticker || existingAsset?.ticker || '').trim().toUpperCase();
+  const corretora = String(sampleTx.corretora || existingAsset?.corretora || defaultBroker).trim() || defaultBroker;
+
+  for (const { tx } of matching) {
+    const q = Math.max(0, safeNum(tx.qtd, 0));
+    const p = Math.max(0, safeNum(tx.preco, 0));
+    const fees = Math.max(0, safeNum(tx.taxas, 0));
+    if (q <= 0) continue;
+    lastPrice = p;
+    if (tx.classe) classe = tx.classe;
+    if (tx.tipo === 'COMPRA') {
+      totalCost += q * p + fees;
+      qtd += q;
+    } else if (tx.tipo === 'VENDA') {
+      if (qtd > 0) {
+        const avg = totalCost / qtd;
+        const sold = Math.min(q, qtd);
+        totalCost = Math.max(0, totalCost - avg * sold);
+        qtd = Math.max(0, qtd - sold);
+      }
+    }
+  }
+
+  if (qtd <= 0.00001) {
+    return null;
+  }
+
+  const pm = totalCost / qtd;
+  const moeda = existingAsset?.moeda || (USD_CLASSES.has(classe) ? 'USD' : 'BRL');
+  const atualFallback =
+    existingAsset && safeNum(existingAsset.atual, 0) > 0
+      ? safeNum(existingAsset.atual, 0)
+      : lastPrice || pm;
+
+  return {
+    ...(existingAsset || {}),
+    id: existingAsset?.id || generateId('ast'),
+    ticker,
+    classe,
+    corretora,
+    qtd: Number(qtd.toFixed(6)),
+    pm: Number(pm.toFixed(4)),
+    atual: atualFallback,
+    dy: safeNum(existingAsset?.dy, 0),
+    teto: safeNum(existingAsset?.teto, 0),
+    moeda,
+    setor: existingAsset?.setor || ''
   };
 }
 
@@ -1372,11 +1625,12 @@ function normalizeSettings(raw) {
   return {
     ...INITIAL_SETTINGS,
     ...raw,
+    defaultBroker: String(raw.defaultBroker || DEFAULT_BROKER).trim() || DEFAULT_BROKER,
     criterioRankingAcoes: criterio,
     rateioFiisModo: rateioFiis,
     usarDyGlobalAcoes: raw.usarDyGlobalAcoes !== false,
     usarDyGlobalFiis: raw.usarDyGlobalFiis !== false,
-    autoSyncSheets: false,
+    autoSyncSheets: raw.autoSyncSheets !== false,
     sheet1Id: raw.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
     sheet1FiisTab: raw.sheet1FiisTab || DEFAULT_SHEET_CONFIG.sheet1FiisTab,
     sheet1EtfsTab: raw.sheet1EtfsTab || DEFAULT_SHEET_CONFIG.sheet1EtfsTab,
@@ -1430,23 +1684,24 @@ function wipeAllLocalPortfolioStorage(uid) {
   }
 }
 
-function parseCsvAssets(text) {
+function parseCsvAssets(text, defaultBroker = DEFAULT_BROKER) {
   const matrix = parseDelimitedMatrix(text);
   const parsed = [];
   for (const cols of matrix) {
     if (cols.length < 4) continue;
     const ticker = String(cols[0] || '').trim().toUpperCase();
     if (!ticker || /^(ticker|ativo|c[oó]digo)$/i.test(ticker)) continue;
-    const rawClasse = (cols[1] || 'AÇÃO').toUpperCase();
-    const classe = ASSET_CLASSES.includes(rawClasse) ? rawClasse : 'AÇÃO';
-    const corretora = cols[2] || 'XP';
+    const inferred = inferAssetInfoFromTicker(ticker);
+    const rawClasse = (cols[1] || inferred?.classe || 'AÇÃO').toUpperCase();
+    const classe = ASSET_CLASSES.includes(rawClasse) ? rawClasse : (inferred?.classe || 'AÇÃO');
+    const corretora = cols[2] || defaultBroker;
     const qtd = parseLocaleNumber(cols[3], 0);
     const pm = parseLocaleNumber(cols[4], 0);
     const atual = parseLocaleNumber(cols[5], pm);
     const dy = parseLocaleNumber(cols[6], 0);
     const teto = parseLocaleNumber(cols[7], 0);
     const rawMoeda = (cols[8] || '').toUpperCase();
-    const moeda = rawMoeda === 'USD' || (!rawMoeda && USD_CLASSES.has(classe)) ? 'USD' : 'BRL';
+    const moeda = rawMoeda === 'USD' || (!rawMoeda && (inferred?.moeda === 'USD' || USD_CLASSES.has(classe))) ? 'USD' : 'BRL';
     const setor = cols[9] || '';
 
     if (qtd >= 0) {
@@ -1932,80 +2187,211 @@ function GoogleLoginGate({ authLoading, firebaseReady, authError, onLogin }) {
   );
 }
 
-function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
+/**
+ * Modal de Adição/Edição de Ativo com Auto-Fill inteligente:
+ * - Detecta classe/moeda automaticamente pelo ticker (ex.: XPML11 -> FII)
+ * - Corretora padrão sempre ITAU (configurável)
+ * - Puxa Cotação Atual, DY, Preço-Teto e Setor automaticamente do Valuation / Planilhas Google
+ * - DY Anual, Preço-Teto, Setor e até Cotação Atual são opcionais na digitação manual
+ * - Cria ordem de compra em Compras & Ordens e alimenta Valuation automaticamente
+ */
+function AssetModal({
+  open,
+  initialAsset,
+  defaultBroker,
+  usdBrl,
+  knownTickers,
+  etfsConfig,
+  onLookupTicker,
+  onClose,
+  onSave
+}) {
   const [form, setForm] = useState({
     id: '',
     ticker: '',
     classe: 'AÇÃO',
-    corretora: 'XP',
+    corretora: defaultBroker || DEFAULT_BROKER,
     qtd: '',
     pm: '',
     atual: '',
     dy: '',
     teto: '',
     moeda: 'BRL',
-    setor: ''
+    setor: '',
+    registerOrder: true
   });
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupInfo, setLookupInfo] = useState(null);
+  const [sheetResultRef, setSheetResultRef] = useState(null);
+  const [manualOverridePrice, setManualOverridePrice] = useState(false);
+  const lookupSeqRef = useRef(0);
+  const lastQueriedRef = useRef('');
+  const prevOpenRef = useRef(false);
+  const prevEditIdRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !prevOpenRef.current;
+    const editChanged = open && (initialAsset?.id || null) !== prevEditIdRef.current;
+    prevOpenRef.current = open;
+    prevEditIdRef.current = initialAsset?.id || null;
+
+    if (!justOpened && !editChanged) return;
+
+    lookupSeqRef.current += 1;
+    lastQueriedRef.current = '';
+    setLookupInfo(null);
+    setSheetResultRef(null);
+    setLookingUp(false);
+    setManualOverridePrice(false);
+
     if (initialAsset) {
       setForm({
         id: initialAsset.id,
         ticker: initialAsset.ticker || '',
         classe: initialAsset.classe || 'AÇÃO',
-        corretora: initialAsset.corretora || 'XP',
-        qtd: String(initialAsset.qtd ?? ''),
-        pm: String(initialAsset.pm ?? ''),
-        atual: String(initialAsset.atual ?? ''),
-        dy: String(initialAsset.dy ?? ''),
-        teto: String(initialAsset.teto ?? ''),
+        corretora: initialAsset.corretora || defaultBroker || DEFAULT_BROKER,
+        qtd: formatNumForInput(initialAsset.qtd),
+        pm: formatNumForInput(initialAsset.pm),
+        atual: safeNum(initialAsset.atual, 0) > 0 ? formatNumForInput(initialAsset.atual) : '',
+        dy: safeNum(initialAsset.dy, 0) > 0 ? formatNumForInput(initialAsset.dy) : '',
+        teto: safeNum(initialAsset.teto, 0) > 0 ? formatNumForInput(initialAsset.teto) : '',
         moeda: initialAsset.moeda || (USD_CLASSES.has(initialAsset.classe) ? 'USD' : 'BRL'),
-        setor: initialAsset.setor || ''
+        setor: initialAsset.setor || '',
+        registerOrder: false
       });
     } else {
       setForm({
         id: '',
         ticker: '',
         classe: 'AÇÃO',
-        corretora: 'XP',
+        corretora: defaultBroker || DEFAULT_BROKER,
         qtd: '',
         pm: '',
         atual: '',
         dy: '',
         teto: '',
         moeda: 'BRL',
-        setor: ''
+        setor: '',
+        registerOrder: true
       });
     }
-  }, [open, initialAsset]);
+  }, [open, initialAsset, defaultBroker]);
+
+  const executeLookup = useCallback(
+    async (rawTicker, preferredClass = null, forceRemote = false) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker || ticker.length < 2) return;
+      if (!forceRemote && lastQueriedRef.current === ticker) return;
+      lastQueriedRef.current = ticker;
+
+      const seq = lookupSeqRef.current + 1;
+      lookupSeqRef.current = seq;
+      setLookingUp(true);
+      try {
+        const res = await onLookupTicker(ticker, preferredClass, forceRemote);
+        if (seq !== lookupSeqRef.current) return;
+        if (res && res.found) {
+          setSheetResultRef(res);
+          setForm((prev) => ({
+            ...prev,
+            classe: res.classe || prev.classe,
+            moeda: res.moeda || prev.moeda,
+            atual: res.cotacao > 0 ? formatNumForInput(res.cotacao, 4) : prev.atual,
+            dy: res.dy > 0 ? formatNumForInput(res.dy, 2) : prev.dy,
+            teto: res.teto > 0 ? formatNumForInput(res.teto, 2) : prev.teto,
+            setor: res.setor || prev.setor
+          }));
+          setManualOverridePrice(false);
+          setLookupInfo({
+            tone: 'success',
+            text: `Auto-preenchido via ${res.source}: ${res.classe} • Cotação ${res.moeda === 'USD' ? formatUSD(res.cotacao) : formatBRL(res.cotacao)}${res.dy > 0 ? ` • DY ${res.dy.toFixed(2).replace('.', ',')}%` : ''}${res.teto > 0 ? ` • Teto ${formatBRL(res.teto)}` : ''}`
+          });
+        } else {
+          setSheetResultRef(null);
+          setLookupInfo({
+            tone: 'warning',
+            text: `${ticker} não encontrado no Valuation/Planilhas. Você pode salvar assim ou preencher manualmente.`
+          });
+        }
+      } catch (err) {
+        if (seq !== lookupSeqRef.current) return;
+        setLookupInfo({
+          tone: 'warning',
+          text: err?.message || 'Não foi possível consultar a planilha agora.'
+        });
+      } finally {
+        if (seq === lookupSeqRef.current) setLookingUp(false);
+      }
+    },
+    [onLookupTicker]
+  );
+
+  // Auto-lookup com debounce ao digitar um ticker completo (ex.: XPML11, BBSE3, VOO)
+  useEffect(() => {
+    if (!open || initialAsset) return;
+    const tk = form.ticker.trim().toUpperCase();
+    if (!isCompleteTickerForAutoLookup(tk, etfsConfig)) return;
+    if (lastQueriedRef.current === tk) return;
+    const timer = setTimeout(() => {
+      executeLookup(tk, null, false);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [open, initialAsset, form.ticker, etfsConfig, executeLookup]);
 
   if (!open) return null;
 
   const qtyNum = parseLocaleNumber(form.qtd, 0);
-  const priceNum = parseLocaleNumber(form.atual, 0);
+  const pmNum = parseLocaleNumber(form.pm, 0);
+  const atualNum = form.atual !== '' ? parseLocaleNumber(form.atual, 0) : pmNum;
   const rate = form.moeda === 'USD' ? safeNum(usdBrl, 5.75) : 1;
-  const previewBRL = qtyNum * priceNum * rate;
+  const costBRL = qtyNum * pmNum * rate;
+  const previewBRL = qtyNum * (atualNum > 0 ? atualNum : pmNum) * rate;
+  const profitBRL = previewBRL - costBRL;
+
+  const handleTickerChange = (val) => {
+    const nextTk = val.toUpperCase();
+    const inferred = inferAssetInfoFromTicker(nextTk, etfsConfig);
+    setLookupInfo(null);
+    setSheetResultRef(null);
+    if (lastQueriedRef.current !== nextTk.trim()) {
+      lastQueriedRef.current = '';
+    }
+    setForm((f) => ({
+      ...f,
+      ticker: nextTk,
+      classe: inferred?.confident ? inferred.classe : f.classe,
+      moeda: inferred?.confident ? inferred.moeda : f.moeda
+    }));
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const ticker = form.ticker.trim().toUpperCase();
     if (!ticker) return;
     const pm = parseLocaleNumber(form.pm, 0);
-    const atual = parseLocaleNumber(form.atual, pm);
-    onSave({
-      id: form.id || generateId('ast'),
-      ticker,
-      classe: form.classe,
-      corretora: form.corretora.trim() || 'XP',
-      qtd: parseLocaleNumber(form.qtd, 0),
-      pm,
-      atual,
-      dy: parseLocaleNumber(form.dy, 0),
-      teto: parseLocaleNumber(form.teto, 0),
-      moeda: form.moeda,
-      setor: form.setor.trim()
-    });
+    const parsedAtual = form.atual !== '' ? parseLocaleNumber(form.atual, 0) : 0;
+    const atual = parsedAtual > 0 ? parsedAtual : pm;
+    onSave(
+      {
+        id: form.id || generateId('ast'),
+        ticker,
+        classe: form.classe,
+        corretora: form.corretora.trim() || defaultBroker || DEFAULT_BROKER,
+        qtd: parseLocaleNumber(form.qtd, 0),
+        pm,
+        atual,
+        dy: form.dy !== '' ? parseLocaleNumber(form.dy, 0) : 0,
+        teto: form.teto !== '' ? parseLocaleNumber(form.teto, 0) : 0,
+        moeda: form.moeda,
+        setor: form.setor.trim()
+      },
+      {
+        isNew: !initialAsset,
+        registerOrder: !initialAsset && Boolean(form.registerOrder),
+        sheetResult: sheetResultRef,
+        hasLiveAtual: parsedAtual > 0
+      }
+    );
   };
 
   return (
@@ -2030,18 +2416,50 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Ticker</label>
-            <input
-              type="text"
-              required
-              value={form.ticker}
-              onChange={(e) => setForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-              placeholder="Ex.: PETR4, HGLG11, VOO"
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-emerald-500"
-            />
+            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
+              Ticker (Auto-Fill)
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                required
+                list="known-ticker-list"
+                value={form.ticker}
+                onChange={(e) => handleTickerChange(e.target.value)}
+                onBlur={() => {
+                  const tk = form.ticker.trim().toUpperCase();
+                  if (tk.length >= 2 && lastQueriedRef.current !== tk) {
+                    executeLookup(tk, form.classe, false);
+                  }
+                }}
+                placeholder="Ex.: BBSE3, XPML11, VOO"
+                className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
+              />
+              <datalist id="known-ticker-list">
+                {knownTickers.map((tk) => (
+                  <option key={tk} value={tk} />
+                ))}
+              </datalist>
+              <button
+                type="button"
+                disabled={lookingUp || !form.ticker.trim()}
+                onClick={() => executeLookup(form.ticker, form.classe, true)}
+                className="px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1 disabled:opacity-40 transition"
+                title="Puxar dados da planilha agora"
+              >
+                {lookingUp ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
           </div>
+
           <div>
-            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Classe</label>
+            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
+              Classe (Auto)
+            </label>
             <select
               value={form.classe}
               onChange={(e) => {
@@ -2059,6 +2477,24 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
               ))}
             </select>
           </div>
+
+          {lookupInfo && (
+            <div
+              className={`sm:col-span-2 rounded-xl px-3 py-2 text-[11px] border flex items-center gap-2 ${
+                lookupInfo.tone === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+              }`}
+            >
+              {lookupInfo.tone === 'success' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+              ) : (
+                <Info className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              )}
+              <span>{lookupInfo.text}</span>
+            </div>
+          )}
+
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Corretora</label>
             <input
@@ -2075,7 +2511,7 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
             </datalist>
           </div>
           <div>
-            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Moeda</label>
+            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Moeda (Auto)</label>
             <select
               value={form.moeda}
               onChange={(e) => setForm((f) => ({ ...f, moeda: e.target.value }))}
@@ -2098,7 +2534,7 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
           </div>
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
-              Preço Médio ({form.moeda})
+              Preço Médio Pago ({form.moeda})
             </label>
             <DecimalInput
               emitString
@@ -2109,60 +2545,95 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
+
           <div>
-            <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
-              Cotação Atual ({form.moeda})
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-semibold uppercase text-slate-400">
+                Cotação Atual ({form.moeda}) — Auto
+              </label>
+              <button
+                type="button"
+                onClick={() => setManualOverridePrice((v) => !v)}
+                className="text-[10px] text-sky-400 hover:underline"
+              >
+                {manualOverridePrice ? 'Travar auto' : 'Editar manual'}
+              </button>
+            </div>
             <DecimalInput
               emitString
-              required
+              disabled={!manualOverridePrice && Boolean(sheetResultRef)}
               value={form.atual}
               onValueChange={(val) => setForm((f) => ({ ...f, atual: val }))}
-              placeholder="Ex.: 38,20 ou 38.20"
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
+              placeholder={lookingUp ? 'Buscando...' : 'Automática pelo Ticker'}
+              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 disabled:opacity-75 text-sm text-emerald-300 font-semibold tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
+
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
-              DY Anual (%)
+              DY Anual (%) — Opcional
             </label>
             <DecimalInput
               emitString
               value={form.dy}
               onValueChange={(val) => setForm((f) => ({ ...f, dy: val }))}
-              placeholder="Ex.: 8,5 ou 8.5"
+              placeholder="Auto do Valuation / Planilha"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
+
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
-              Preço-Teto ({form.moeda})
+              Preço-Teto ({form.moeda}) — Opcional
             </label>
             <DecimalInput
               emitString
               value={form.teto}
               onValueChange={(val) => setForm((f) => ({ ...f, teto: val }))}
-              placeholder="Ex.: 40,00 ou 40.00"
+              placeholder="Auto do Valuation / Planilha"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
+
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
-              Setor (opcional)
+              Setor — Opcional
             </label>
             <input
               type="text"
               value={form.setor}
               onChange={(e) => setForm((f) => ({ ...f, setor: e.target.value }))}
-              placeholder="Ex.: Bancos, Logística"
+              placeholder="Auto do Valuation / Planilha"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <span className="text-xs text-slate-400">Saldo consolidado estimado (BRL)</span>
-          <span className="text-sm font-bold text-emerald-400 tabular-nums">{formatBRL(previewBRL)}</span>
+        {!initialAsset && (
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer bg-slate-950/60 border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <input
+              type="checkbox"
+              checked={Boolean(form.registerOrder)}
+              onChange={(e) => setForm((f) => ({ ...f, registerOrder: e.target.checked }))}
+              className="rounded accent-emerald-500"
+            />
+            <span>
+              Registrar também em <strong className="text-emerald-300">Compras &amp; Ordens</strong> e vincular ao <strong className="text-sky-300">Valuation</strong>
+            </span>
+          </label>
+        )}
+
+        <div className="grid grid-cols-2 gap-3 px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
+          <div>
+            <span className="text-[10px] uppercase text-slate-500 block">Saldo atual estimado</span>
+            <span className="text-sm font-bold text-white tabular-nums">{formatBRL(previewBRL)}</span>
+          </div>
+          <div className="text-right">
+            <span className="text-[10px] uppercase text-slate-500 block">Ganho / Perda estimado</span>
+            <span className={`text-sm font-bold tabular-nums ${profitBRL >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {formatSignedBRL(profitBRL)}
+            </span>
+          </div>
         </div>
 
         <div className="flex justify-end gap-2 pt-1">
@@ -2175,7 +2646,8 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+            disabled={lookingUp}
+            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 transition"
           >
             <Save className="w-4 h-4" />
             Salvar Ativo
@@ -2206,6 +2678,7 @@ function CarteiraDanilloInner() {
   const [cloudError, setCloudError] = useState('');
   const activeUidRef = useRef(null);
   const autoSnapDoneRef = useRef(false);
+  const autoSheetSyncDoneRef = useRef(false);
 
   // Estados de dados
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
@@ -2220,6 +2693,23 @@ function CarteiraDanilloInner() {
   const [sheetTestInput, setSheetTestInput] = useState({ acao: 'BBSE3', fii: 'XPML11', etf: 'VOO' });
   const [sheetTestResult, setSheetTestResult] = useState(null);
   const [syncingSheets, setSyncingSheets] = useState(false);
+
+  // Refs sempre atualizadas (evita stale closures em callbacks assíncronos de planilhas)
+  const settingsRef = useRef(settings);
+  const assetsRef = useRef(assets);
+  const transactionsRef = useRef(transactions);
+  const bondsRef = useRef(bonds);
+  const valuationRef = useRef(valuationItems);
+  const fiiValuationRef = useRef(fiiValuationItems);
+  const snapshotsRef = useRef(portfolioSnapshots);
+
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
+  useEffect(() => { assetsRef.current = assets; }, [assets]);
+  useEffect(() => { transactionsRef.current = transactions; }, [transactions]);
+  useEffect(() => { bondsRef.current = bonds; }, [bonds]);
+  useEffect(() => { valuationRef.current = valuationItems; }, [valuationItems]);
+  useEffect(() => { fiiValuationRef.current = fiiValuationItems; }, [fiiValuationItems]);
+  useEffect(() => { snapshotsRef.current = portfolioSnapshots; }, [portfolioSnapshots]);
 
   // Filtros do Dashboard
   const [selectedBroker, setSelectedBroker] = useState('TODAS');
@@ -2263,12 +2753,16 @@ function CarteiraDanilloInner() {
   const [txFilter, setTxFilter] = useState('TODAS');
   const [txApplyPosition, setTxApplyPosition] = useState(true);
   const [editingTxId, setEditingTxId] = useState(null);
+  const [txLookupLoading, setTxLookupLoading] = useState(false);
+  const [txLiveInfo, setTxLiveInfo] = useState(null);
+  const txLookupSeqRef = useRef(0);
+  const txLastQueriedRef = useRef('');
   const [txForm, setTxForm] = useState({
     data: getTodayISO(),
     tipo: 'COMPRA',
     ticker: '',
     classe: 'AÇÃO',
-    corretora: 'XP',
+    corretora: DEFAULT_BROKER,
     qtd: '',
     preco: '',
     taxas: '0',
@@ -2283,7 +2777,7 @@ function CarteiraDanilloInner() {
     tipo: 'DIVIDENDO',
     valor: '',
     status: 'RECEBIDO',
-    corretora: 'XP'
+    corretora: DEFAULT_BROKER
   });
 
   const [editingBondId, setEditingBondId] = useState(null);
@@ -2291,7 +2785,7 @@ function CarteiraDanilloInner() {
     nome: '',
     tipo: 'IPCA+',
     isReserva: false,
-    corretora: 'XP',
+    corretora: DEFAULT_BROKER,
     dataAplicacao: getTodayISO(),
     vencimento: '2035-05-15',
     valorAplicado: '',
@@ -2316,10 +2810,12 @@ function CarteiraDanilloInner() {
   const jsonInputRef = useRef(null);
   const toastTimerRef = useRef(null);
 
+  const defaultBroker = settings.defaultBroker || DEFAULT_BROKER;
+
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
   }, []);
 
   useEffect(() => {
@@ -2344,16 +2840,18 @@ function CarteiraDanilloInner() {
     setEditingBondId(null);
     setEditingValId(null);
     setEditingFiiId(null);
+    setTxLiveInfo(null);
     setSelectedBroker('TODAS');
     setSelectedClass('TODAS');
     setSearchTerm('');
     setCloudError('');
     autoSnapDoneRef.current = false;
+    autoSheetSyncDoneRef.current = false;
     wipeAllLocalPortfolioStorage(uidToWipe || activeUidRef.current);
   }, []);
 
   // ============================================================================
-  // AUTENTICAÇÃO GOOGLE
+  // AUTENTICAÇÃO GOOGLE & PERSISTÊNCIA FIRESTORE
   // ============================================================================
   useEffect(() => {
     if (!auth) {
@@ -2429,7 +2927,6 @@ function CarteiraDanilloInner() {
     };
   }, [clearLocalSessionData]);
 
-  // Listeners Firestore
   useEffect(() => {
     if (!db || !user) return;
     setCloudStatus('syncing');
@@ -2560,6 +3057,59 @@ function CarteiraDanilloInner() {
     [user, showToast]
   );
 
+  // Atualiza ou remove automaticamente o marco do dia atual quando ativos/títulos mudam
+  const syncTodaySnapshot = useCallback(
+    (nextAssets, nextBonds, nextValStocks = null, nextValFiis = null, nextSettings = null) => {
+      const cfg = nextSettings || settingsRef.current;
+      const valStocks = nextValStocks !== null ? nextValStocks : valuationRef.current;
+      const valFiis = nextValFiis !== null ? nextValFiis : fiiValuationRef.current;
+      const curSnaps = snapshotsRef.current || [];
+      const today = getTodayISO();
+
+      if ((nextAssets || []).length === 0 && (nextBonds || []).length === 0) {
+        if (curSnaps.some((s) => s.date === today)) {
+          const cleaned = curSnaps.filter((s) => s.date !== today);
+          setPortfolioSnapshots(cleaned);
+          persistDoc('snapshots', { items: cleaned });
+        }
+        return;
+      }
+
+      const existingToday = curSnaps.find((s) => s.date === today);
+      if (!existingToday) return;
+
+      const enriched = enrichAssetsWithLiveValuation(
+        nextAssets,
+        valStocks,
+        valFiis,
+        cfg.etfsIntConfig || DEFAULT_ETFS_INT,
+        cfg
+      );
+      const assetsVal = enriched.reduce((s, a) => s + a.valorBRL, 0);
+      const assetsCost = enriched.reduce((s, a) => s + a.custoBRL, 0);
+      const bondsVal = (nextBonds || []).reduce((s, b) => s + computeBondMetrics(b, cfg).valorLiquido, 0);
+      const bondsCost = (nextBonds || []).reduce((s, b) => s + safeNum(b.valorAplicado, 0), 0);
+      const nextTotal = Number((assetsVal + bondsVal).toFixed(2));
+      const nextCost = Number((assetsCost + bondsCost).toFixed(2));
+
+      if (Math.abs(existingToday.total - nextTotal) > 0.01 || Math.abs(existingToday.invested - nextCost) > 0.01) {
+        const updated = curSnaps
+          .map((s) => (s.date === today ? { ...s, total: nextTotal, invested: nextCost } : s))
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        setPortfolioSnapshots(updated);
+        persistDoc('snapshots', { items: updated });
+      }
+    },
+    [persistDoc]
+  );
+
+  // Atualiza form defaults caso o usuário mude a corretora padrão nas configurações
+  useEffect(() => {
+    setTxForm((f) => (editingTxId ? f : { ...f, corretora: f.corretora === 'XP' ? defaultBroker : f.corretora || defaultBroker }));
+    setDivForm((f) => (editingDivId ? f : { ...f, corretora: f.corretora === 'XP' ? defaultBroker : f.corretora || defaultBroker }));
+    setBondForm((f) => (editingBondId ? f : { ...f, corretora: f.corretora === 'XP' ? defaultBroker : f.corretora || defaultBroker }));
+  }, [defaultBroker, editingTxId, editingDivId, editingBondId]);
+
   const handleGoogleLogin = useCallback(async () => {
     if (!auth) {
       setAuthError('Firebase Auth não configurado.');
@@ -2607,8 +3157,552 @@ function CarteiraDanilloInner() {
   }, [clearLocalSessionData, showToast]);
 
   // ============================================================================
-  // BUSCA SOB DEMANDA NAS 2 PLANILHAS GOOGLE
+  // INTEGRAÇÃO CENTRAL: AUTO-FILL & SINCRONIZAÇÃO DAS 2 PLANILHAS GOOGLE
   // ============================================================================
+
+  /**
+   * Salva um registro retornado de planilha dentro de Valuation (Ações/FIIs) ou ETFs Int.
+   * Mantém os dados do usuário (ex.: DY individual, peso de ETF) intactos.
+   */
+  const upsertSheetRecordIntoStores = useCallback(
+    (sheetResult) => {
+      if (!sheetResult || !sheetResult.found || !sheetResult.sheetRecord) return;
+      const rec = sheetResult.sheetRecord;
+      const tk = String(sheetResult.ticker || rec.ticker || '').trim().toUpperCase();
+      if (!tk) return;
+
+      if (sheetResult.classe === 'FII') {
+        const cur = fiiValuationRef.current || [];
+        const existingIdx = cur.findIndex((f) => String(f.ticker || '').toUpperCase() === tk);
+        const next = [...cur];
+        if (existingIdx >= 0) {
+          const old = next[existingIdx];
+          next[existingIdx] = {
+            ...old,
+            cotacao: rec.cotacao > 0 ? rec.cotacao : old.cotacao,
+            divMensalProj: rec.divMensalProj > 0 ? rec.divMensalProj : old.divMensalProj,
+            pvp: rec.pvp !== '' && rec.pvp !== undefined ? rec.pvp : old.pvp,
+            segmento: rec.segmento || old.segmento
+          };
+        } else {
+          next.push({
+            id: generateId('fii'),
+            ticker: tk,
+            segmento: rec.segmento || 'FII',
+            cotacao: rec.cotacao || 0,
+            divMensalProj: rec.divMensalProj || 0,
+            dyAlvo: rec.dyAlvo !== undefined ? rec.dyAlvo : '',
+            pvp: rec.pvp !== undefined ? rec.pvp : ''
+          });
+        }
+        setFiiValuationItems(next);
+        fiiValuationRef.current = next;
+        persistDoc('fiis_valuation', { items: next });
+        syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, next, settingsRef.current);
+      } else if (sheetResult.classe === 'AÇÃO' || sheetResult.classe === 'BDR') {
+        const cur = valuationRef.current || [];
+        const existingIdx = cur.findIndex((v) => String(v.ticker || '').toUpperCase() === tk);
+        const next = [...cur];
+        if (existingIdx >= 0) {
+          const old = next[existingIdx];
+          next[existingIdx] = {
+            ...old,
+            cotacao: rec.cotacao > 0 ? rec.cotacao : old.cotacao,
+            lucroProj: rec.lucroProj > 0 ? rec.lucroProj : old.lucroProj,
+            papeis: rec.papeis > 0 ? rec.papeis : old.papeis,
+            payout: rec.payout !== '' && rec.payout !== undefined ? rec.payout : old.payout,
+            roe: rec.roe !== '' && rec.roe !== undefined ? rec.roe : old.roe,
+            setor: rec.setor || old.setor
+          };
+        } else if (rec.cotacao > 0 || rec.lucroProj > 0) {
+          next.push({
+            id: generateId('val'),
+            ticker: tk,
+            setor: rec.setor || 'Geral',
+            cotacao: rec.cotacao || 0,
+            lucroProj: rec.lucroProj || 0,
+            papeis: rec.papeis || 0,
+            payout: rec.payout !== '' && rec.payout !== undefined ? rec.payout : 0.5,
+            roe: rec.roe !== undefined ? rec.roe : '',
+            dyExigido: ''
+          });
+        }
+        setValuationItems(next);
+        valuationRef.current = next;
+        persistDoc('valuation', { items: next });
+        syncTodaySnapshot(assetsRef.current, bondsRef.current, next, fiiValuationRef.current, settingsRef.current);
+      } else if (sheetResult.classe === 'ETF' && sheetResult.moeda === 'USD') {
+        const cfg = settingsRef.current;
+        const list = Array.isArray(cfg.etfsIntConfig) ? [...cfg.etfsIntConfig] : [...DEFAULT_ETFS_INT];
+        const existingIdx = list.findIndex((e) => String(e.ticker || '').toUpperCase() === tk);
+        if (existingIdx >= 0) {
+          list[existingIdx] = {
+            ...list[existingIdx],
+            cotacaoUsd: rec.cotacaoUsd > 0 ? rec.cotacaoUsd : list[existingIdx].cotacaoUsd,
+            dy: rec.dy > 0 ? rec.dy : list[existingIdx].dy
+          };
+        } else {
+          list.push({
+            id: generateId('etf'),
+            ticker: tk,
+            peso: 0,
+            cotacaoUsd: rec.cotacaoUsd || 0,
+            dy: rec.dy || 0
+          });
+        }
+        const nextSettings = { ...cfg, etfsIntConfig: list };
+        setSettings(nextSettings);
+        settingsRef.current = nextSettings;
+        persistDoc('settings', nextSettings);
+        syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, fiiValuationRef.current, nextSettings);
+      }
+    },
+    [persistDoc, syncTodaySnapshot]
+  );
+
+  /**
+   * Busca inteligente de 1 ticker (primeiro local no Valuation, depois nas 2 Planilhas Google).
+   * Usada no modal "+ Novo Ativo" e no formulário "Compras & Ordens".
+   */
+  const lookupTickerAcrossSheets = useCallback(async (rawTicker, preferredClass = null, forceRemote = false) => {
+    const ticker = String(rawTicker || '').trim().toUpperCase();
+    if (!ticker) return { found: false };
+
+    const cfg = settingsRef.current;
+    const valStocks = valuationRef.current || [];
+    const valFiis = fiiValuationRef.current || [];
+    const etfsCfg = Array.isArray(cfg.etfsIntConfig) ? cfg.etfsIntConfig : DEFAULT_ETFS_INT;
+
+    // 1. Verificação instantânea local (Valuation / Config ETFs)
+    if (!forceRemote) {
+      const localStock = valStocks.find((v) => String(v.ticker || '').toUpperCase() === ticker);
+      if (localStock && safeNum(localStock.cotacao, 0) > 0) {
+        const calc = computeGordonValuation(localStock, cfg);
+        return {
+          found: true,
+          ticker,
+          classe: 'AÇÃO',
+          moeda: 'BRL',
+          cotacao: safeNum(localStock.cotacao, 0),
+          dy: safeNum(calc.dyProjPct, 0),
+          teto: safeNum(calc.precoTetoBazin, 0),
+          setor: localStock.setor || 'Geral',
+          source: 'Valuation (local)',
+          sheetRecord: localStock,
+          fromLocal: true
+        };
+      }
+      const localFii = valFiis.find((f) => String(f.ticker || '').toUpperCase() === ticker);
+      if (localFii && safeNum(localFii.cotacao, 0) > 0) {
+        const calc = computeFiiValuation(localFii, cfg);
+        return {
+          found: true,
+          ticker,
+          classe: 'FII',
+          moeda: 'BRL',
+          cotacao: safeNum(localFii.cotacao, 0),
+          dy: safeNum(calc.dyProjPct, 0),
+          teto: safeNum(calc.precoTeto, 0),
+          setor: localFii.segmento || 'FII',
+          source: 'Valuation FIIs (local)',
+          sheetRecord: localFii,
+          fromLocal: true
+        };
+      }
+      const localEtf = etfsCfg.find((e) => String(e.ticker || '').toUpperCase() === ticker);
+      if (localEtf && safeNum(localEtf.cotacaoUsd, 0) > 0) {
+        return {
+          found: true,
+          ticker,
+          classe: 'ETF',
+          moeda: 'USD',
+          cotacao: safeNum(localEtf.cotacaoUsd, 0),
+          dy: safeNum(localEtf.dy, 0),
+          teto: 0,
+          setor: 'ETF Internacional',
+          source: 'Config ETFs (local)',
+          sheetRecord: localEtf,
+          fromLocal: true
+        };
+      }
+    }
+
+    // 2. Consulta direta sob demanda nas 2 Planilhas Google
+    const guessed = inferAssetInfoFromTicker(ticker, etfsCfg);
+    const tryStock = async () => {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+        cfg.sheet2AcoesTab || '2026',
+        [ticker]
+      );
+      const found = parseSheetAcoes2026(res, [ticker])[0];
+      if (!found) return null;
+      const calc = computeGordonValuation(found, cfg);
+      return {
+        found: true,
+        ticker: found.ticker,
+        classe: 'AÇÃO',
+        moeda: 'BRL',
+        cotacao: found.cotacao,
+        dy: safeNum(calc.dyProjPct, 0),
+        teto: safeNum(calc.precoTetoBazin, 0),
+        setor: found.setor || 'Geral',
+        source: `Planilha 2 (${cfg.sheet2AcoesTab || '2026'})`,
+        sheetRecord: found,
+        fromLocal: false
+      };
+    };
+
+    const tryFii = async () => {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+        cfg.sheet1FiisTab || 'Aportes',
+        [ticker]
+      );
+      const found = parseSheetFiisAportes(res, [ticker])[0];
+      if (!found) return null;
+      const calc = computeFiiValuation(found, cfg);
+      return {
+        found: true,
+        ticker: found.ticker,
+        classe: 'FII',
+        moeda: 'BRL',
+        cotacao: found.cotacao,
+        dy: safeNum(calc.dyProjPct, 0),
+        teto: safeNum(calc.precoTeto, 0),
+        setor: found.segmento || 'FII',
+        source: `Planilha 1 (${cfg.sheet1FiisTab || 'Aportes'})`,
+        sheetRecord: found,
+        fromLocal: false
+      };
+    };
+
+    const tryEtf = async () => {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+        cfg.sheet1EtfsTab || 'ETFs',
+        [ticker],
+        'A,B,C,D'
+      );
+      const found = parseSheetEtfs(res, [ticker])[0];
+      if (!found) return null;
+      return {
+        found: true,
+        ticker: found.ticker,
+        classe: 'ETF',
+        moeda: 'USD',
+        cotacao: found.cotacaoUsd,
+        dy: safeNum(found.dy, 0),
+        teto: 0,
+        setor: 'ETF Internacional',
+        source: `Planilha 1 (${cfg.sheet1EtfsTab || 'ETFs'})`,
+        sheetRecord: found,
+        fromLocal: false
+      };
+    };
+
+    let order = [tryStock, tryFii, tryEtf];
+    if (KNOWN_BR_UNITS.has(ticker) || /^[A-Z]{4}(3|4|5|6)$/.test(ticker)) {
+      order = [tryStock, tryFii, tryEtf];
+    } else if (/^[A-Z]{4}11[A-Z]?$/.test(ticker) || preferredClass === 'FII') {
+      order = [tryFii, tryStock, tryEtf];
+    } else if (guessed?.moeda === 'USD' || preferredClass === 'ETF' || preferredClass === 'STOCK') {
+      order = [tryEtf, tryStock, tryFii];
+    }
+
+    for (const fn of order) {
+      try {
+        const hit = await fn();
+        if (hit) return hit;
+      } catch (err) {
+        if (err?.message === 'PLANILHA_PRIVADA') throw err;
+        // Continua tentando próxima aba
+      }
+    }
+
+    return { found: false, ticker };
+  }, []);
+
+  /**
+   * Atualiza TODOS os ativos do Dashboard + Valuation + FIIs + ETFs de uma vez
+   * nas 2 Planilhas Google, vinculando tudo automaticamente!
+   */
+  const syncAllPortfolioFromSheets = useCallback(
+    async (silent = false, overrideConfig = null) => {
+      const cfg = overrideConfig || settingsRef.current;
+      const curAssets = assetsRef.current || [];
+      const curValStocks = valuationRef.current || [];
+      const curValFiis = fiiValuationRef.current || [];
+      const curEtfs = Array.isArray(cfg.etfsIntConfig) ? cfg.etfsIntConfig : DEFAULT_ETFS_INT;
+
+      const stockTickerSet = new Set(curValStocks.map((v) => String(v.ticker || '').toUpperCase()).filter(Boolean));
+      const fiiTickerSet = new Set(curValFiis.map((f) => String(f.ticker || '').toUpperCase()).filter(Boolean));
+      const etfTickerSet = new Set(curEtfs.map((e) => String(e.ticker || '').toUpperCase()).filter(Boolean));
+
+      // Inclui automaticamente TODOS os ativos presentes no Dashboard!
+      curAssets.forEach((a) => {
+        const tk = String(a.ticker || '').trim().toUpperCase();
+        if (!tk) return;
+        const guessed = inferAssetInfoFromTicker(tk, curEtfs);
+        if (a.classe === 'FII' || (guessed?.classe === 'FII' && a.classe !== 'AÇÃO')) {
+          fiiTickerSet.add(tk);
+        } else if (a.classe === 'AÇÃO' || a.classe === 'BDR' || KNOWN_BR_UNITS.has(tk)) {
+          stockTickerSet.add(tk);
+        } else if (a.moeda === 'USD' || a.classe === 'ETF' || a.classe === 'STOCK') {
+          etfTickerSet.add(tk);
+        }
+      });
+
+      const stockTickers = Array.from(stockTickerSet);
+      const fiiTickers = Array.from(fiiTickerSet);
+      const etfTickers = Array.from(etfTickerSet);
+
+      if (stockTickers.length === 0 && fiiTickers.length === 0 && etfTickers.length === 0) {
+        if (!silent) showToast('Nenhum ativo para atualizar ainda.', 'info');
+        return;
+      }
+
+      setSyncingSheets(true);
+      let updatedStocks = 0;
+      let updatedFiis = 0;
+      let updatedEtfs = 0;
+      let missingShares = 0;
+      const errors = {};
+
+      let nextValStocks = [...curValStocks];
+      let nextValFiis = [...curValFiis];
+      let nextSettings = { ...cfg, etfsIntConfig: [...curEtfs] };
+
+      const [stockRes, fiiRes, etfRes] = await Promise.allSettled([
+        stockTickers.length > 0
+          ? fetchTargetedTickersFromSheet(
+              cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+              cfg.sheet2AcoesTab || '2026',
+              stockTickers
+            )
+          : Promise.resolve(null),
+        fiiTickers.length > 0
+          ? fetchTargetedTickersFromSheet(
+              cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+              cfg.sheet1FiisTab || 'Aportes',
+              fiiTickers
+            )
+          : Promise.resolve(null),
+        etfTickers.length > 0
+          ? fetchTargetedTickersFromSheet(
+              cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+              cfg.sheet1EtfsTab || 'ETFs',
+              etfTickers,
+              'A,B,C,D'
+            )
+          : Promise.resolve(null)
+      ]);
+
+      // Processa Ações (Planilha 2)
+      if (stockRes.status === 'fulfilled' && stockRes.value) {
+        const parsed = parseSheetAcoes2026(stockRes.value, stockTickers);
+        const map = new Map(nextValStocks.map((v) => [String(v.ticker || '').toUpperCase(), v]));
+        parsed.forEach((found) => {
+          updatedStocks += 1;
+          if (found.papeis <= 0) missingShares += 1;
+          const old = map.get(found.ticker);
+          if (old) {
+            map.set(found.ticker, {
+              ...old,
+              cotacao: found.cotacao > 0 ? found.cotacao : old.cotacao,
+              lucroProj: found.lucroProj > 0 ? found.lucroProj : old.lucroProj,
+              papeis: found.papeis > 0 ? found.papeis : old.papeis,
+              payout: found.payout !== '' ? found.payout : old.payout,
+              roe: found.roe !== '' ? found.roe : old.roe,
+              setor: found.setor || old.setor
+            });
+          } else {
+            map.set(found.ticker, {
+              id: generateId('val'),
+              ticker: found.ticker,
+              setor: found.setor || 'Geral',
+              cotacao: found.cotacao,
+              lucroProj: found.lucroProj,
+              papeis: found.papeis,
+              payout: found.payout !== '' ? found.payout : 0.5,
+              roe: found.roe !== undefined ? found.roe : '',
+              dyExigido: ''
+            });
+          }
+        });
+        nextValStocks = Array.from(map.values());
+        if (missingShares > 0) {
+          errors.acoes = `${missingShares} ação(ões) sem Nº de Papéis na Col D.`;
+        }
+      } else if (stockRes.status === 'rejected') {
+        errors.acoes = stockRes.reason?.message || 'Erro ao ler aba de Ações';
+      }
+
+      // Processa FIIs (Planilha 1 - Aportes)
+      if (fiiRes.status === 'fulfilled' && fiiRes.value) {
+        const parsed = parseSheetFiisAportes(fiiRes.value, fiiTickers);
+        const map = new Map(nextValFiis.map((f) => [String(f.ticker || '').toUpperCase(), f]));
+        const foundFiiSet = new Set();
+        parsed.forEach((found) => {
+          updatedFiis += 1;
+          foundFiiSet.add(found.ticker);
+          const old = map.get(found.ticker);
+          if (old) {
+            map.set(found.ticker, {
+              ...old,
+              cotacao: found.cotacao > 0 ? found.cotacao : old.cotacao,
+              divMensalProj: found.divMensalProj > 0 ? found.divMensalProj : old.divMensalProj,
+              pvp: found.pvp !== '' ? found.pvp : old.pvp,
+              segmento: found.segmento || old.segmento
+            });
+          } else {
+            map.set(found.ticker, {
+              id: generateId('fii'),
+              ticker: found.ticker,
+              segmento: found.segmento || 'FII',
+              cotacao: found.cotacao,
+              divMensalProj: found.divMensalProj || 0,
+              dyAlvo: found.dyAlvo !== undefined ? found.dyAlvo : '',
+              pvp: found.pvp !== undefined ? found.pvp : ''
+            });
+          }
+        });
+        nextValFiis = Array.from(map.values());
+
+        // Se algum ticker terminado em 11 não estava em FIIs, tenta em Ações (Units tipo TAEE11/KLBN11)
+        const unmatched11 = fiiTickers.filter((tk) => !foundFiiSet.has(tk) && !stockTickerSet.has(tk));
+        if (unmatched11.length > 0) {
+          try {
+            const unitRes = await fetchTargetedTickersFromSheet(
+              cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+              cfg.sheet2AcoesTab || '2026',
+              unmatched11
+            );
+            const parsedUnits = parseSheetAcoes2026(unitRes, unmatched11);
+            if (parsedUnits.length > 0) {
+              const sMap = new Map(nextValStocks.map((v) => [String(v.ticker || '').toUpperCase(), v]));
+              parsedUnits.forEach((found) => {
+                updatedStocks += 1;
+                if (!sMap.has(found.ticker)) {
+                  sMap.set(found.ticker, {
+                    id: generateId('val'),
+                    ticker: found.ticker,
+                    setor: found.setor || 'Geral',
+                    cotacao: found.cotacao,
+                    lucroProj: found.lucroProj,
+                    papeis: found.papeis,
+                    payout: found.payout !== '' ? found.payout : 0.5,
+                    roe: found.roe !== undefined ? found.roe : '',
+                    dyExigido: ''
+                  });
+                }
+              });
+              nextValStocks = Array.from(sMap.values());
+            }
+          } catch (err) {
+            // Ignora falha silenciosa do fallback
+          }
+        }
+      } else if (fiiRes.status === 'rejected') {
+        errors.fiis = fiiRes.reason?.message || 'Erro ao ler aba Aportes';
+      }
+
+      // Processa ETFs Int. (Planilha 1 - ETFs)
+      if (etfRes.status === 'fulfilled' && etfRes.value) {
+        const parsed = parseSheetEtfs(etfRes.value, etfTickers);
+        const list = [...nextSettings.etfsIntConfig];
+        parsed.forEach((found) => {
+          updatedEtfs += 1;
+          const idx = list.findIndex((e) => String(e.ticker || '').toUpperCase() === found.ticker);
+          if (idx >= 0) {
+            list[idx] = {
+              ...list[idx],
+              cotacaoUsd: found.cotacaoUsd > 0 ? found.cotacaoUsd : list[idx].cotacaoUsd,
+              dy: found.dy > 0 ? found.dy : list[idx].dy
+            };
+          } else {
+            list.push({
+              id: generateId('etf'),
+              ticker: found.ticker,
+              peso: 0,
+              cotacaoUsd: found.cotacaoUsd,
+              dy: found.dy || 0
+            });
+          }
+        });
+        nextSettings = { ...nextSettings, etfsIntConfig: list };
+      } else if (etfRes.status === 'rejected') {
+        errors.etfs = etfRes.reason?.message || 'Erro ao ler aba ETFs';
+      }
+
+      // Persiste atualizações em Valuation e ETFs
+      if (updatedStocks > 0) {
+        setValuationItems(nextValStocks);
+        valuationRef.current = nextValStocks;
+        persistDoc('valuation', { items: nextValStocks });
+      }
+      if (updatedFiis > 0) {
+        setFiiValuationItems(nextValFiis);
+        fiiValuationRef.current = nextValFiis;
+        persistDoc('fiis_valuation', { items: nextValFiis });
+      }
+      if (updatedEtfs > 0) {
+        setSettings(nextSettings);
+        settingsRef.current = nextSettings;
+        persistDoc('settings', nextSettings);
+      }
+
+      // Reflete cotações/DY/teto/setor atualizados diretamente nos objetos de assets também (persistência)
+      if (curAssets.length > 0 && (updatedStocks > 0 || updatedFiis > 0 || updatedEtfs > 0)) {
+        const hydrated = enrichAssetsWithLiveValuation(
+          curAssets,
+          nextValStocks,
+          nextValFiis,
+          nextSettings.etfsIntConfig,
+          nextSettings
+        ).map(({ linkedSource, isLivePrice, precoIgualPm, targetValTab, custoBRL, valorBRL, lucroBRL, rentabPct, rendaAnualBRL, statusTeto, pesoPct, ...clean }) => clean);
+        setAssets(hydrated);
+        assetsRef.current = hydrated;
+        persistDoc('assets', { items: hydrated });
+        syncTodaySnapshot(hydrated, bondsRef.current, nextValStocks, nextValFiis, nextSettings);
+      }
+
+      const summary = `${updatedStocks} ação(ões) • ${updatedFiis} FII(s) • ${updatedEtfs} ETF(s)`;
+      setSheetStatus({
+        lastSync: new Date().toLocaleTimeString('pt-BR'),
+        lastSummary: summary,
+        errors
+      });
+      setSyncingSheets(false);
+
+      if (!silent) {
+        if (updatedStocks + updatedFiis + updatedEtfs > 0) {
+          showToast(
+            missingShares > 0
+              ? `Atualizado (${summary}), mas confira Col D em ${missingShares} ação(ões).`
+              : `Cotações & Tetos atualizados: ${summary}!`,
+            missingShares > 0 ? 'warning' : 'success'
+          );
+        } else {
+          showToast('Nenhum ativo encontrado nas abas configuradas. Use "Testar 1 Ticker" em Planilhas Google / CSV.', 'warning');
+        }
+      }
+    },
+    [persistDoc, showToast, syncTodaySnapshot]
+  );
+
+  // Sincronização automática silenciosa 1x por sessão assim que carrega os ativos do usuário
+  useEffect(() => {
+    if (!user || !settings.autoSyncSheets || autoSheetSyncDoneRef.current) return;
+    if (assets.length === 0 && valuationItems.length === 0 && fiiValuationItems.length === 0) return;
+    const timer = setTimeout(() => {
+      if (autoSheetSyncDoneRef.current) return;
+      autoSheetSyncDoneRef.current = true;
+      syncAllPortfolioFromSheets(true);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [user, settings.autoSyncSheets, assets.length, valuationItems.length, fiiValuationItems.length, syncAllPortfolioFromSheets]);
+
   const fetchOneStockFromSheet = useCallback(
     async (rawTicker, forceToast = true) => {
       const ticker = String(rawTicker || '').trim().toUpperCase();
@@ -2623,8 +3717,7 @@ function CarteiraDanilloInner() {
           settings.sheet2AcoesTab || '2026',
           [ticker]
         );
-        const foundList = parseSheetAcoes2026(res, [ticker]);
-        const found = foundList[0];
+        const found = parseSheetAcoes2026(res, [ticker])[0];
         if (!found) {
           setSheetStatus((prev) => ({
             ...prev,
@@ -2690,8 +3783,7 @@ function CarteiraDanilloInner() {
           settings.sheet1FiisTab || 'Aportes',
           [ticker]
         );
-        const foundList = parseSheetFiisAportes(res, [ticker]);
-        const found = foundList[0];
+        const found = parseSheetFiisAportes(res, [ticker])[0];
         if (!found) {
           setSheetStatus((prev) => ({
             ...prev,
@@ -2746,8 +3838,7 @@ function CarteiraDanilloInner() {
           [ticker],
           'A,B,C,D'
         );
-        const foundList = parseSheetEtfs(res, [ticker]);
-        const found = foundList[0];
+        const found = parseSheetEtfs(res, [ticker])[0];
         if (!found) {
           setSheetStatus((prev) => ({
             ...prev,
@@ -2789,190 +3880,51 @@ function CarteiraDanilloInner() {
     [settings.sheet1Id, settings.sheet1EtfsTab, showToast]
   );
 
-  const handleRefreshExistingStocksFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
-    const cfg = overrideCfg || settings;
-    const tickers = valuationItems.map((v) => v.ticker).filter(Boolean);
-    if (tickers.length === 0) {
-      if (!silent) showToast('Nenhuma ação na sua lista para atualizar.', 'info');
-      return 0;
-    }
-    setSyncingSheets(true);
-    try {
-      const res = await fetchTargetedTickersFromSheet(
-        cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
-        cfg.sheet2AcoesTab || '2026',
-        tickers
-      );
-      const foundList = parseSheetAcoes2026(res, tickers);
-      let updated = 0;
-      let missingShares = 0;
-      const next = valuationItems.map((v) => {
-        const found = foundList.find((s) => s.ticker === v.ticker.toUpperCase());
-        if (!found) return v;
-        updated += 1;
-        if (found.papeis <= 0) missingShares += 1;
-        return {
-          ...v,
-          cotacao: found.cotacao > 0 ? found.cotacao : v.cotacao,
-          lucroProj: found.lucroProj > 0 ? found.lucroProj : v.lucroProj,
-          papeis: found.papeis > 0 ? found.papeis : v.papeis,
-          payout: found.payout !== '' ? found.payout : v.payout,
-          roe: found.roe !== '' ? found.roe : v.roe,
-          setor: found.setor || v.setor
-        };
-      });
-      setValuationItems(next);
-      persistDoc('valuation', { items: next });
-      setSheetStatus((prev) => ({
-        ...prev,
-        lastSync: new Date().toLocaleTimeString('pt-BR'),
-        errors: { ...prev.errors, acoes: missingShares > 0 ? `${missingShares} ação(ões) sem Nº de Papéis na Col D.` : '' }
-      }));
-      if (!silent) {
-        showToast(
-          missingShares > 0
-            ? `${updated} ação(ões) atualizada(s), mas ${missingShares} vieram sem Nº Papéis (Col D).`
-            : `${updated}/${tickers.length} ação(ões) atualizada(s) sob demanda pela Planilha 2!`,
-          missingShares > 0 ? 'warning' : 'success'
-        );
-      }
-      return updated;
-    } catch (err) {
-      const msg = err?.message || 'Falha aba 2026';
-      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, acoes: msg } }));
-      if (!silent) showToast(`Planilha 2: ${msg}`, 'warning');
-      return 0;
-    } finally {
-      setSyncingSheets(false);
-    }
-  }, [settings, valuationItems, persistDoc, showToast]);
+  // Auto-lookup no formulário de Compras & Ordens
+  const runTxTickerLookup = useCallback(
+    async (rawTicker, preferredClass = null, forceRemote = false) => {
+      const tk = String(rawTicker || '').trim().toUpperCase();
+      if (!tk || tk.length < 2) return;
+      if (!forceRemote && txLastQueriedRef.current === tk) return;
+      txLastQueriedRef.current = tk;
 
-  const handleRefreshExistingFiisFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
-    const cfg = overrideCfg || settings;
-    const tickers = fiiValuationItems.map((f) => f.ticker).filter(Boolean);
-    if (tickers.length === 0) {
-      if (!silent) showToast('Nenhum FII na sua lista para atualizar.', 'info');
-      return 0;
-    }
-    setSyncingSheets(true);
-    try {
-      const res = await fetchTargetedTickersFromSheet(
-        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
-        cfg.sheet1FiisTab || 'Aportes',
-        tickers
-      );
-      const foundList = parseSheetFiisAportes(res, tickers);
-      let updated = 0;
-      const next = fiiValuationItems.map((f) => {
-        const found = foundList.find((s) => s.ticker === f.ticker.toUpperCase());
-        if (!found) return f;
-        updated += 1;
-        return {
-          ...f,
-          cotacao: found.cotacao > 0 ? found.cotacao : f.cotacao,
-          divMensalProj: found.divMensalProj > 0 ? found.divMensalProj : f.divMensalProj,
-          pvp: found.pvp !== '' ? found.pvp : f.pvp,
-          segmento: found.segmento || f.segmento
-        };
-      });
-      setFiiValuationItems(next);
-      persistDoc('fiis_valuation', { items: next });
-      setSheetStatus((prev) => ({
-        ...prev,
-        lastSync: new Date().toLocaleTimeString('pt-BR'),
-        errors: { ...prev.errors, fiis: '' }
-      }));
-      if (!silent) {
-        showToast(`${updated}/${tickers.length} FII(s) atualizado(s) sob demanda pela Planilha 1!`, updated > 0 ? 'success' : 'warning');
-      }
-      return updated;
-    } catch (err) {
-      const msg = err?.message || 'Falha aba Aportes';
-      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, fiis: msg } }));
-      if (!silent) showToast(`Planilha 1 (FIIs): ${msg}`, 'warning');
-      return 0;
-    } finally {
-      setSyncingSheets(false);
-    }
-  }, [settings, fiiValuationItems, persistDoc, showToast]);
-
-  const handleRefreshExistingEtfsFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
-    const cfg = overrideCfg || settings;
-    const etfs = cfg.etfsIntConfig || DEFAULT_ETFS_INT;
-    const tickers = etfs.map((e) => e.ticker).filter(Boolean);
-    if (tickers.length === 0) return 0;
-    setSyncingSheets(true);
-    try {
-      const res = await fetchTargetedTickersFromSheet(
-        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
-        cfg.sheet1EtfsTab || 'ETFs',
-        tickers,
-        'A,B,C,D'
-      );
-      const foundList = parseSheetEtfs(res, tickers);
-      let updated = 0;
-      const nextEtfs = etfs.map((etf) => {
-        const found = foundList.find((e) => e.ticker === etf.ticker.toUpperCase());
-        if (!found) return etf;
-        updated += 1;
-        return { ...etf, cotacaoUsd: found.cotacaoUsd, dy: found.dy || etf.dy || 0 };
-      });
-      const nextSettings = { ...cfg, etfsIntConfig: nextEtfs };
-      setSettings(nextSettings);
-      persistDoc('settings', nextSettings);
-      setSheetStatus((prev) => ({
-        ...prev,
-        lastSync: new Date().toLocaleTimeString('pt-BR'),
-        errors: { ...prev.errors, etfs: '' }
-      }));
-      if (!silent) {
-        showToast(`${updated}/${tickers.length} ETF(s) atualizado(s) em US$ pela Planilha 1!`, updated > 0 ? 'success' : 'warning');
-      }
-      return updated;
-    } catch (err) {
-      const msg = err?.message || 'Falha aba ETFs';
-      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, etfs: msg } }));
-      if (!silent) showToast(`Planilha 1 (ETFs): ${msg}`, 'warning');
-      return 0;
-    } finally {
-      setSyncingSheets(false);
-    }
-  }, [settings, persistDoc, showToast]);
-
-  const syncOnlyMyTrackedAssets = useCallback(
-    async (silent = false, overrideConfig = null) => {
-      const cfg = overrideConfig || settings;
-      setSyncingSheets(true);
-      const [uA, uF, uE] = await Promise.all([
-        valuationItems.length > 0 ? handleRefreshExistingStocksFromSheet(cfg, true) : Promise.resolve(0),
-        fiiValuationItems.length > 0 ? handleRefreshExistingFiisFromSheet(cfg, true) : Promise.resolve(0),
-        (cfg.etfsIntConfig || []).length > 0 ? handleRefreshExistingEtfsFromSheet(cfg, true) : Promise.resolve(0)
-      ]);
-      const summary = `${uA} ação(ões) • ${uF} FII(s) • ${uE} ETF(s)`;
-      setSheetStatus((prev) => ({
-        ...prev,
-        lastSync: new Date().toLocaleTimeString('pt-BR'),
-        lastSummary: summary
-      }));
-      setSyncingSheets(false);
-      if (!silent) {
-        if (uA + uF + uE > 0) {
-          showToast(`Atualizado sob demanda: ${summary}!`, 'success');
+      const seq = txLookupSeqRef.current + 1;
+      txLookupSeqRef.current = seq;
+      setTxLookupLoading(true);
+      try {
+        const res = await lookupTickerAcrossSheets(tk, preferredClass, forceRemote);
+        if (seq !== txLookupSeqRef.current) return;
+        if (res && res.found) {
+          setTxLiveInfo(res);
+          setTxForm((prev) => ({
+            ...prev,
+            classe: res.classe || prev.classe,
+            preco: prev.preco ? prev.preco : formatNumForInput(res.cotacao, 2)
+          }));
         } else {
-          showToast('Nenhum ativo encontrado nas abas configuradas. Use "Testar 1 Ticker" em Planilhas Google / CSV.', 'warning');
+          setTxLiveInfo({ found: false, ticker: tk });
         }
+      } catch (err) {
+        if (seq === txLookupSeqRef.current) {
+          setTxLiveInfo({ found: false, ticker: tk, error: err?.message });
+        }
+      } finally {
+        if (seq === txLookupSeqRef.current) setTxLookupLoading(false);
       }
     },
-    [
-      settings,
-      valuationItems.length,
-      fiiValuationItems.length,
-      handleRefreshExistingStocksFromSheet,
-      handleRefreshExistingFiisFromSheet,
-      handleRefreshExistingEtfsFromSheet,
-      showToast
-    ]
+    [lookupTickerAcrossSheets]
   );
+
+  useEffect(() => {
+    if (activeTab !== 'transacoes' || editingTxId) return;
+    const tk = txForm.ticker.trim().toUpperCase();
+    if (!isCompleteTickerForAutoLookup(tk, settings.etfsIntConfig)) return;
+    if (txLastQueriedRef.current === tk) return;
+    const timer = setTimeout(() => {
+      runTxTickerLookup(tk, null, false);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [activeTab, editingTxId, txForm.ticker, settings.etfsIntConfig, runTxTickerLookup]);
 
   const handleTestSheetTicker = async (kind) => {
     setSyncingSheets(true);
@@ -3051,12 +4003,13 @@ function CarteiraDanilloInner() {
       };
       setSettings(nextSettings);
       await persistDoc('settings', nextSettings, `USD/BRL atualizado: R$ ${rate.toFixed(4).replace('.', ',')}`);
+      syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, fiiValuationRef.current, nextSettings);
     } catch (err) {
       showToast('Não foi possível buscar USD/BRL agora. Tente novamente.', 'warning');
     } finally {
       setFetchingUsd(false);
     }
-  }, [settings, persistDoc, showToast]);
+  }, [settings, persistDoc, showToast, syncTodaySnapshot]);
 
   const fetchIpca12m = useCallback(async () => {
     setFetchingIpca(true);
@@ -3078,12 +4031,13 @@ function CarteiraDanilloInner() {
       };
       setSettings(nextSettings);
       await persistDoc('settings', nextSettings, `IPCA 12m atualizado: ${val.toFixed(2).replace('.', ',')}%`);
+      syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, fiiValuationRef.current, nextSettings);
     } catch (err) {
       showToast('Falha ao consultar série IPCA no Banco Central.', 'warning');
     } finally {
       setFetchingIpca(false);
     }
-  }, [settings, persistDoc, showToast]);
+  }, [settings, persistDoc, showToast, syncTodaySnapshot]);
 
   const handleSyncB3 = useCallback(async () => {
     setSyncingB3(true);
@@ -3106,8 +4060,26 @@ function CarteiraDanilloInner() {
   }, [showToast]);
 
   // ============================================================================
-  // CÁLCULOS & MÉTRICAS CONSOLIDADAS (MEMOIZADOS)
+  // CÁLCULOS & MÉTRICAS CONSOLIDADAS CRUZADAS (MEMOIZADOS)
   // ============================================================================
+  const etfsListConfig = useMemo(
+    () =>
+      Array.isArray(settings.etfsIntConfig) && settings.etfsIntConfig.length > 0
+        ? settings.etfsIntConfig
+        : DEFAULT_ETFS_INT,
+    [settings.etfsIntConfig]
+  );
+
+  // Lista única de tickers conhecidos para autocompletar em modais/formulários
+  const knownTickers = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => a.ticker && set.add(String(a.ticker).toUpperCase()));
+    valuationItems.forEach((v) => v.ticker && set.add(String(v.ticker).toUpperCase()));
+    fiiValuationItems.forEach((f) => f.ticker && set.add(String(f.ticker).toUpperCase()));
+    etfsListConfig.forEach((e) => e.ticker && set.add(String(e.ticker).toUpperCase()));
+    return Array.from(set).sort();
+  }, [assets, valuationItems, fiiValuationItems, etfsListConfig]);
+
   const brokersList = useMemo(() => {
     const set = new Set();
     assets.forEach((a) => {
@@ -3168,42 +4140,31 @@ function CarteiraDanilloInner() {
     return bondRows;
   }, [bondRows, bondFilter]);
 
-  const enrichedAssetsBase = useMemo(() => {
-    const rate = safeNum(settings.usdBrl, 5.75);
-    return assets.map((a) => {
-      const qtd = safeNum(a.qtd, 0);
-      const pm = safeNum(a.pm, 0);
-      const atual = safeNum(a.atual, pm);
-      const dy = safeNum(a.dy, 0);
-      const teto = safeNum(a.teto, 0);
-      const moeda = a.moeda || (USD_CLASSES.has(a.classe) ? 'USD' : 'BRL');
-      const mult = moeda === 'USD' ? rate : 1;
-      const custoBRL = qtd * pm * mult;
-      const valorBRL = qtd * atual * mult;
-      const lucroBRL = valorBRL - custoBRL;
-      const rentabPct = custoBRL > 0 ? (lucroBRL / custoBRL) * 100 : 0;
-      const rendaAnualBRL = valorBRL * (dy / 100);
-      let statusTeto = 'NEUTRO';
-      if (teto > 0 && atual > 0) {
-        statusTeto = atual <= teto ? 'COMPRA' : 'ACIMA';
-      }
-      return {
-        ...a,
-        qtd,
-        pm,
-        atual,
-        dy,
-        teto,
-        moeda,
-        custoBRL,
-        valorBRL,
-        lucroBRL,
-        rentabPct,
-        rendaAnualBRL,
-        statusTeto
-      };
+  // Enriquecimento cruzado em tempo real: Dashboard <-> Valuation Ações / FIIs / ETFs!
+  const enrichedAssetsBase = useMemo(
+    () => enrichAssetsWithLiveValuation(assets, valuationItems, fiiValuationItems, etfsListConfig, settings),
+    [assets, valuationItems, fiiValuationItems, etfsListConfig, settings]
+  );
+
+  // Quantidade em carteira por ticker (para exibir badge "Na carteira" na aba Valuation)
+  const ownedQtyByTicker = useMemo(() => {
+    const map = new Map();
+    enrichedAssetsBase.forEach((a) => {
+      const tk = String(a.ticker || '').toUpperCase();
+      if (!tk) return;
+      const cur = map.get(tk) || { qtd: 0, valorBRL: 0 };
+      map.set(tk, {
+        qtd: Number((cur.qtd + safeNum(a.qtd, 0)).toFixed(6)),
+        valorBRL: cur.valorBRL + safeNum(a.valorBRL, 0)
+      });
     });
-  }, [assets, settings.usdBrl]);
+    return map;
+  }, [enrichedAssetsBase]);
+
+  const unlinkedPriceCount = useMemo(
+    () => enrichedAssetsBase.filter((a) => a.precoIgualPm && !a.isLivePrice).length,
+    [enrichedAssetsBase]
+  );
 
   const portfolioAllTotals = useMemo(() => {
     const assetsTotal = enrichedAssetsBase.reduce((s, a) => s + a.valorBRL, 0);
@@ -3301,35 +4262,44 @@ function CarteiraDanilloInner() {
     });
   }, [enrichedAssets, selectedBroker, selectedClass, searchTerm, sortConfig]);
 
+  // Curva de evolução SEMPRE sincronizada com o valor vivo de hoje (sem fantasma após deletar!)
   const evolutionSeries = useMemo(() => {
-    const sorted = [...portfolioSnapshots].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const today = getTodayISO();
-    const hasToday = sorted.some((s) => s.date === today);
-    const livePoint =
-      portfolioAllTotals.total > 0 && !hasToday
-        ? [{ date: today, total: Number(portfolioAllTotals.total.toFixed(2)), invested: Number(portfolioAllTotals.cost.toFixed(2)), live: true }]
-        : [];
-    let combined = [...sorted, ...livePoint];
+    const hasLiveHoldings = assets.length > 0 || bonds.length > 0;
+    const pastSnapshots = [...portfolioSnapshots]
+      .filter((s) => s.date !== today)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
+    const combined = [...pastSnapshots];
+    if (hasLiveHoldings && portfolioAllTotals.total > 0) {
+      combined.push({
+        date: today,
+        total: Number(portfolioAllTotals.total.toFixed(2)),
+        invested: Number(portfolioAllTotals.cost.toFixed(2)),
+        live: true
+      });
+    }
+
+    let sliced = combined;
     if (chartRange !== 'TUDO' && combined.length > 0) {
       const days = chartRange === '7D' ? 7 : chartRange === '30D' ? 30 : 90;
       const cutoffDate = new Date();
       cutoffDate.setDate(cutoffDate.getDate() - days);
       const cutIso = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}-${String(cutoffDate.getDate()).padStart(2, '0')}`;
-      const sliced = combined.filter((s) => s.date >= cutIso);
-      if (sliced.length >= 1) combined = sliced;
+      const filtered = combined.filter((s) => s.date >= cutIso);
+      if (filtered.length >= 1) sliced = filtered;
     }
 
-    if (combined.length === 0) return [];
+    if (sliced.length === 0) return [];
 
-    const first = combined[0];
+    const first = sliced[0];
     const startDt = parseLocalDate(first.date);
     const baseVal = safeNum(first.total, 0);
     const cdiRate = safeNum(settings.cdiAnual, 12.15) / 100;
     const ipcaRate = safeNum(settings.ipca12m, 4.5) / 100;
     const ibovRate = safeNum(settings.ibov12m, 8.5) / 100;
 
-    return combined.map((s) => {
+    return sliced.map((s) => {
       const curDt = parseLocalDate(s.date);
       const elapsedDays = Math.max(0, (curDt - startDt) / 86400000);
       const yrs = elapsedDays / 365;
@@ -3343,7 +4313,7 @@ function CarteiraDanilloInner() {
         IBOV: Number((baseVal * Math.pow(1 + ibovRate, yrs)).toFixed(2))
       };
     });
-  }, [portfolioSnapshots, portfolioAllTotals.total, portfolioAllTotals.cost, chartRange, settings.cdiAnual, settings.ipca12m, settings.ibov12m]);
+  }, [portfolioSnapshots, assets.length, bonds.length, portfolioAllTotals.total, portfolioAllTotals.cost, chartRange, settings.cdiAnual, settings.ipca12m, settings.ibov12m]);
 
   const snapshotTrend = useMemo(() => {
     if (evolutionSeries.length < 2) {
@@ -3445,7 +4415,7 @@ function CarteiraDanilloInner() {
   const valuationRows = useMemo(
     () =>
       valuationItems.map((item) => {
-        const assetMatch = enrichedAssets.find((a) => a.ticker === item.ticker);
+        const assetMatch = assets.find((a) => String(a.ticker || '').toUpperCase() === String(item.ticker || '').toUpperCase());
         const setorFinal = (item.setor || assetMatch?.setor || 'Geral').trim();
         return {
           ...item,
@@ -3453,7 +4423,7 @@ function CarteiraDanilloInner() {
           calc: computeGordonValuation(item, settings)
         };
       }),
-    [valuationItems, enrichedAssets, settings]
+    [valuationItems, assets, settings]
   );
 
   const fiiValuationRows = useMemo(
@@ -3576,7 +4546,6 @@ function CarteiraDanilloInner() {
       }
     }
 
-    // 1) AÇÕES
     const maxAcoes = Math.max(1, Math.min(20, Math.round(parseLocaleNumber(settings.maxAcoesAporte, 6))));
     const msMinAcoes =
       settings.msMinAcoes === '' || settings.msMinAcoes === null || settings.msMinAcoes === undefined
@@ -3654,7 +4623,6 @@ function CarteiraDanilloInner() {
       settings.rateioAcoesModo || 'igual'
     );
 
-    // 2) FIIs
     const maxFiis = Math.max(1, Math.min(20, Math.round(parseLocaleNumber(settings.maxFiisAporte, 6))));
     const hasMsMinFiis = settings.msMinFiis !== '' && settings.msMinFiis !== null && settings.msMinFiis !== undefined;
     const msMinFiis = hasMsMinFiis ? parseLocaleNumber(settings.msMinFiis, 0) : 0;
@@ -3688,16 +4656,11 @@ function CarteiraDanilloInner() {
       settings.rateioFiisModo || 'igual'
     );
 
-    // 3) ETFs Internacionais
-    const etfsCfg =
-      Array.isArray(settings.etfsIntConfig) && settings.etfsIntConfig.length > 0
-        ? settings.etfsIntConfig
-        : DEFAULT_ETFS_INT;
-    const totalEtfPeso = etfsCfg.reduce((s, e) => s + Math.max(0, safeNum(e.peso, 0)), 0) || 1;
+    const totalEtfPeso = etfsListConfig.reduce((s, e) => s + Math.max(0, safeNum(e.peso, 0)), 0) || 1;
     const budgetEtfUsd = budgetEtf / usdBrl;
     const allowFractional = settings.etfsIntFracionado !== false;
 
-    const etfsPlan = etfsCfg.map((e) => {
+    const etfsPlan = etfsListConfig.map((e) => {
       const pesoNorm = Math.max(0, safeNum(e.peso, 0)) / totalEtfPeso;
       const cotUsd = Math.max(0, parseLocaleNumber(e.cotacaoUsd, 0));
       const targetUsd = budgetEtfUsd * pesoNorm;
@@ -3762,6 +4725,7 @@ function CarteiraDanilloInner() {
     aporteInput,
     aporteMode,
     settings,
+    etfsListConfig,
     enrichedAssets,
     bondRows,
     portfolioAllTotals.total,
@@ -3835,10 +4799,10 @@ function CarteiraDanilloInner() {
     };
   }, [transactions, currentMonthKey]);
 
-  // Auto-snapshot 1x/dia se ativado
+  // Auto-snapshot 1x/dia se ativado (só se houver ativos ou títulos reais)
   useEffect(() => {
     if (!user || !settings.autoSnapshotOnOpen || autoSnapDoneRef.current) return;
-    if (portfolioAllTotals.total <= 0) return;
+    if ((assets.length === 0 && bonds.length === 0) || portfolioAllTotals.total <= 0) return;
     const today = getTodayISO();
     if (portfolioSnapshots.some((s) => s.date === today)) {
       autoSnapDoneRef.current = true;
@@ -3856,13 +4820,13 @@ function CarteiraDanilloInner() {
     ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     setPortfolioSnapshots(next);
     persistDoc('snapshots', { items: next });
-  }, [user, settings.autoSnapshotOnOpen, portfolioAllTotals.total, portfolioAllTotals.cost, portfolioSnapshots, persistDoc]);
+  }, [user, settings.autoSnapshotOnOpen, assets.length, bonds.length, portfolioAllTotals.total, portfolioAllTotals.cost, portfolioSnapshots, persistDoc]);
 
   // ============================================================================
-  // HANDLERS DE AÇÃO (CRUD, SNAPSHOTS, DEMO, METAS, CÓPIA)
+  // HANDLERS DE AÇÃO BIDIRECIONAIS (DASHBOARD ↔ ORDENS ↔ VALUATION ↔ GRÁFICO)
   // ============================================================================
   const handleRegisterSnapshot = () => {
-    if (portfolioAllTotals.total <= 0) {
+    if ((assets.length === 0 && bonds.length === 0) || portfolioAllTotals.total <= 0) {
       showToast('Adicione ativos ou títulos antes de registrar um marco.', 'warning');
       return;
     }
@@ -3920,6 +4884,7 @@ function CarteiraDanilloInner() {
       persistDoc('bonds', { items: DEMO_BONDS });
       persistDoc('valuation', { items: DEMO_VALUATION });
       persistDoc('fiis_valuation', { items: DEMO_FIIS }, 'Dados de exemplo carregados!');
+      syncTodaySnapshot(DEMO_ASSETS, DEMO_BONDS, DEMO_VALUATION, DEMO_FIIS, settingsRef.current);
     };
     if (assets.length > 0 || bonds.length > 0 || valuationItems.length > 0) {
       setConfirmState({
@@ -4029,33 +4994,158 @@ function CarteiraDanilloInner() {
     }
   };
 
-  const handleSaveAsset = (assetObj) => {
-    const exists = assets.some((a) => a.id === assetObj.id);
-    const next = exists
-      ? assets.map((a) => (a.id === assetObj.id ? assetObj : a))
-      : [...assets, assetObj];
-    setAssets(next);
-    persistDoc('assets', { items: next }, exists ? `${assetObj.ticker} atualizado!` : `${assetObj.ticker} adicionado!`);
+  /**
+   * Salvar ativo via Dashboard (+ Novo Ativo / Editar):
+   * - Grava em `assets`
+   * - Cria ordem em `Compras & Ordens` (quando novo + marcado)
+   * - Alimenta `Valuation` / `FIIs` / `ETFs` automaticamente (via dados buscados ou em background)
+   * - Atualiza o marco do gráfico de hoje
+   */
+  const handleSaveAsset = async (assetObj, meta = {}) => {
+    const curAssets = assetsRef.current || [];
+    const curTx = transactionsRef.current || [];
+    const exists = curAssets.some((a) => a.id === assetObj.id);
+    const key = makePositionKey(assetObj.ticker, assetObj.corretora);
+
+    let nextAssets;
+    let nextTx = [...curTx];
+
+    if (exists) {
+      nextAssets = curAssets.map((a) => (a.id === assetObj.id ? assetObj : a));
+      const matchingTx = curTx.filter((t) => makePositionKey(t.ticker, t.corretora) === key);
+      if (matchingTx.length === 1) {
+        const single = matchingTx[0];
+        nextTx = curTx.map((t) =>
+          t.id === single.id
+            ? { ...t, qtd: assetObj.qtd, preco: assetObj.pm, classe: assetObj.classe, corretora: assetObj.corretora }
+            : t
+        );
+        setTransactions(nextTx);
+        transactionsRef.current = nextTx;
+        persistDoc('transactions', { items: nextTx });
+      }
+    } else {
+      const sameKeyIdx = curAssets.findIndex((a) => makePositionKey(a.ticker, a.corretora) === key);
+      if (sameKeyIdx >= 0) {
+        const prev = curAssets[sameKeyIdx];
+        const totalQtd = safeNum(prev.qtd, 0) + safeNum(assetObj.qtd, 0);
+        const totalCost = safeNum(prev.qtd, 0) * safeNum(prev.pm, 0) + safeNum(assetObj.qtd, 0) * safeNum(assetObj.pm, 0);
+        const merged = {
+          ...prev,
+          qtd: Number(totalQtd.toFixed(6)),
+          pm: totalQtd > 0 ? Number((totalCost / totalQtd).toFixed(4)) : assetObj.pm,
+          atual: meta.hasLiveAtual ? assetObj.atual : prev.atual,
+          dy: assetObj.dy || prev.dy,
+          teto: assetObj.teto || prev.teto,
+          setor: assetObj.setor || prev.setor
+        };
+        nextAssets = curAssets.map((a, i) => (i === sameKeyIdx ? merged : a));
+      } else {
+        nextAssets = [...curAssets, assetObj];
+      }
+
+      if (meta.registerOrder && assetObj.qtd > 0) {
+        nextTx = [
+          {
+            id: generateId('tx'),
+            data: getTodayISO(),
+            tipo: 'COMPRA',
+            ticker: assetObj.ticker,
+            classe: assetObj.classe,
+            corretora: assetObj.corretora,
+            qtd: assetObj.qtd,
+            preco: assetObj.pm,
+            taxas: 0,
+            obs: 'Adicionado via Dashboard'
+          },
+          ...curTx
+        ];
+        setTransactions(nextTx);
+        transactionsRef.current = nextTx;
+        persistDoc('transactions', { items: nextTx });
+      }
+    }
+
+    setAssets(nextAssets);
+    assetsRef.current = nextAssets;
+    persistDoc(
+      'assets',
+      { items: nextAssets },
+      exists
+        ? `${assetObj.ticker} atualizado!`
+        : meta.registerOrder
+        ? `${assetObj.ticker} adicionado no Dashboard e em Compras & Ordens!`
+        : `${assetObj.ticker} adicionado!`
+    );
+
+    if (meta.sheetResult?.found && meta.sheetResult?.sheetRecord) {
+      upsertSheetRecordIntoStores(meta.sheetResult);
+    }
+
+    syncTodaySnapshot(nextAssets, bondsRef.current, valuationRef.current, fiiValuationRef.current, settingsRef.current);
     setAssetModalOpen(false);
     setEditingAsset(null);
+
+    // Se ainda não tinha cotação/teto da planilha (usuário salvou rápido), busca em background!
+    if (!meta.sheetResult?.found) {
+      try {
+        const bgRes = await lookupTickerAcrossSheets(assetObj.ticker, assetObj.classe, true);
+        if (bgRes?.found) {
+          upsertSheetRecordIntoStores(bgRes);
+          showToast(`Dados vivos de ${assetObj.ticker} puxados de ${bgRes.source} e vinculados ao Valuation!`, 'success');
+        }
+      } catch (err) {
+        // Falha silenciosa em background
+      }
+    }
   };
 
+  /**
+   * Excluir ativo diretamente do Dashboard:
+   * - Remove de `assets`
+   * - Remove as ordens vinculadas (`ticker|corretora`) de `Compras & Ordens`
+   * - Atualiza/remove o marco de hoje no gráfico
+   */
   const handleDeleteAsset = (assetObj) => {
+    const key = makePositionKey(assetObj.ticker, assetObj.corretora);
+    const linkedOrders = transactions.filter((t) => makePositionKey(t.ticker, t.corretora) === key);
     setConfirmState({
       title: `Excluir ${assetObj.ticker}?`,
-      description: `Remove a posição de ${assetObj.ticker} na corretora ${assetObj.corretora}.`,
+      description:
+        linkedOrders.length > 0
+          ? `Remove ${assetObj.ticker} (${assetObj.corretora}) do Dashboard, exclui ${linkedOrders.length} ordem(ns) vinculada(s) em Compras & Ordens e atualiza o gráfico imediatamente.`
+          : `Remove a posição de ${assetObj.ticker} (${assetObj.corretora}) e atualiza o gráfico imediatamente.`,
       confirmLabel: 'Excluir',
       onConfirm: () => {
-        const next = assets.filter((a) => a.id !== assetObj.id);
-        setAssets(next);
-        persistDoc('assets', { items: next }, `${assetObj.ticker} removido.`);
+        const nextAssets = assetsRef.current.filter((a) => a.id !== assetObj.id);
+        setAssets(nextAssets);
+        assetsRef.current = nextAssets;
+        persistDoc('assets', { items: nextAssets });
+
+        if (linkedOrders.length > 0) {
+          const nextTx = transactionsRef.current.filter((t) => makePositionKey(t.ticker, t.corretora) !== key);
+          setTransactions(nextTx);
+          transactionsRef.current = nextTx;
+          persistDoc('transactions', { items: nextTx });
+        }
+
+        syncTodaySnapshot(nextAssets, bondsRef.current, valuationRef.current, fiiValuationRef.current, settingsRef.current);
+        showToast(`${assetObj.ticker} removido${linkedOrders.length > 0 ? ' (ordens vinculadas excluídas).' : '.'}`, 'success');
       }
     });
   };
 
-  const handleSaveTransaction = (e) => {
+  /**
+   * Adicionar ou editar ordem em Compras & Ordens:
+   * - Recalcula exatamente qtd & PM da posição (chaves antiga e nova!)
+   * - Não sobrescreve a Cotação Atual com o preço pago (preserva/puxa cotação viva da planilha!)
+   * - Atualiza/adiciona no Valuation automaticamente
+   * - Atualiza o marco de hoje no gráfico
+   */
+  const handleSaveTransaction = async (e) => {
     e.preventDefault();
     const ticker = txForm.ticker.trim().toUpperCase();
+    const corretora = txForm.corretora.trim() || defaultBroker;
     const qtd = parseLocaleNumber(txForm.qtd, 0);
     const preco = parseLocaleNumber(txForm.preco, 0);
     const taxas = Math.max(0, parseLocaleNumber(txForm.taxas, 0));
@@ -4064,87 +5154,186 @@ function CarteiraDanilloInner() {
       return;
     }
 
+    const guessed = inferAssetInfoFromTicker(ticker, settingsRef.current.etfsIntConfig);
+    const classe = txForm.classe || guessed?.classe || 'AÇÃO';
+    const curTx = transactionsRef.current || [];
+    const curAssets = assetsRef.current || [];
+
     const txObj = {
       id: editingTxId || generateId('tx'),
       data: txForm.data || getTodayISO(),
       tipo: txForm.tipo || 'COMPRA',
       ticker,
-      classe: txForm.classe || 'AÇÃO',
-      corretora: txForm.corretora.trim() || 'XP',
+      classe,
+      corretora,
       qtd,
       preco,
       taxas,
       obs: txForm.obs.trim()
     };
 
-    const nextTx = editingTxId
-      ? transactions.map((t) => (t.id === editingTxId ? txObj : t))
-      : [txObj, ...transactions];
-    setTransactions(nextTx);
-    persistDoc('transactions', { items: nextTx });
+    const newKey = makePositionKey(ticker, corretora);
+    const oldTx = editingTxId ? curTx.find((t) => t.id === editingTxId) : null;
+    const oldKey = oldTx ? makePositionKey(oldTx.ticker, oldTx.corretora) : null;
 
-    if (!editingTxId && txApplyPosition) {
-      let nextAssets = [...assets];
-      const idx = nextAssets.findIndex(
-        (a) =>
-          String(a.ticker || '').toUpperCase() === ticker &&
-          String(a.corretora || '').toLowerCase() === txObj.corretora.toLowerCase()
-      );
-      if (txObj.tipo === 'COMPRA') {
-        if (idx >= 0) {
-          const cur = nextAssets[idx];
-          const oldQtd = safeNum(cur.qtd, 0);
-          const newQtd = oldQtd + qtd;
-          const totalCost = oldQtd * safeNum(cur.pm, 0) + qtd * preco + taxas;
-          nextAssets[idx] = {
-            ...cur,
-            qtd: Number(newQtd.toFixed(6)),
-            pm: newQtd > 0 ? Number((totalCost / newQtd).toFixed(4)) : preco,
-            atual: preco
-          };
-        } else {
-          const moeda = USD_CLASSES.has(txObj.classe) ? 'USD' : 'BRL';
-          nextAssets.push({
-            id: generateId('ast'),
-            ticker,
-            classe: txObj.classe,
-            corretora: txObj.corretora,
-            qtd: Number(qtd.toFixed(6)),
-            pm: Number(((qtd * preco + taxas) / qtd).toFixed(4)),
-            atual: preco,
-            dy: 0,
-            teto: 0,
-            moeda,
-            setor: ''
-          });
-        }
-        setAssets(nextAssets);
-        persistDoc('assets', { items: nextAssets });
-      } else if (txObj.tipo === 'VENDA' && idx >= 0) {
-        const cur = nextAssets[idx];
-        const rem = safeNum(cur.qtd, 0) - qtd;
-        if (rem <= 0.00001) {
-          nextAssets = nextAssets.filter((_, i) => i !== idx);
-        } else {
-          nextAssets[idx] = { ...cur, qtd: Number(rem.toFixed(6)) };
-        }
-        setAssets(nextAssets);
-        persistDoc('assets', { items: nextAssets });
+    let nextTx;
+    let migratedLegacy = false;
+
+    if (editingTxId) {
+      nextTx = curTx.map((t) => (t.id === editingTxId ? txObj : t));
+    } else {
+      // Se já existia um ativo manual no Dashboard sem NENHUMA ordem ainda, migra como ordem inicial
+      const priorOrdersForKey = curTx.filter((t) => makePositionKey(t.ticker, t.corretora) === newKey);
+      const orphanAsset = curAssets.find((a) => makePositionKey(a.ticker, a.corretora) === newKey);
+      if (txApplyPosition && priorOrdersForKey.length === 0 && orphanAsset && safeNum(orphanAsset.qtd, 0) > 0) {
+        const openingTx = {
+          id: generateId('tx'),
+          data: txObj.data,
+          tipo: 'COMPRA',
+          ticker: orphanAsset.ticker,
+          classe: orphanAsset.classe || classe,
+          corretora: orphanAsset.corretora || corretora,
+          qtd: safeNum(orphanAsset.qtd, 0),
+          preco: safeNum(orphanAsset.pm, preco),
+          taxas: 0,
+          obs: 'Posição inicial (migrada automaticamente)'
+        };
+        nextTx = [txObj, openingTx, ...curTx];
+        migratedLegacy = true;
+      } else {
+        nextTx = [txObj, ...curTx];
       }
     }
 
-    showToast(editingTxId ? 'Ordem atualizada!' : 'Ordem registrada com sucesso!', 'success');
+    setTransactions(nextTx);
+    transactionsRef.current = nextTx;
+    persistDoc('transactions', { items: nextTx });
+
+    // Recalcula posição(ões) no Dashboard
+    let nextAssets = [...curAssets];
+    if (editingTxId || txApplyPosition) {
+      const keysToRecompute = Array.from(new Set([newKey, oldKey].filter(Boolean)));
+      keysToRecompute.forEach((k) => {
+        const existingIdx = nextAssets.findIndex((a) => makePositionKey(a.ticker, a.corretora) === k);
+        const existingAsset = existingIdx >= 0 ? nextAssets[existingIdx] : null;
+        const recomputed = recomputePositionForKey(k, nextTx, existingAsset, defaultBroker);
+        if (!recomputed) {
+          if (existingIdx >= 0) {
+            nextAssets = nextAssets.filter((_, i) => i !== existingIdx);
+          }
+        } else if (existingIdx >= 0) {
+          nextAssets[existingIdx] = recomputed;
+        } else {
+          // Nova posição: usa cotação viva já carregada (se houver)
+          const live = txLiveInfo?.found && txLiveInfo.ticker === recomputed.ticker ? txLiveInfo : null;
+          nextAssets.push({
+            ...recomputed,
+            classe: live?.classe || recomputed.classe,
+            moeda: live?.moeda || recomputed.moeda,
+            atual: live?.cotacao > 0 ? live.cotacao : recomputed.atual,
+            dy: live?.dy > 0 ? live.dy : 0,
+            teto: live?.teto > 0 ? live.teto : 0,
+            setor: live?.setor || ''
+          });
+        }
+      });
+
+      setAssets(nextAssets);
+      assetsRef.current = nextAssets;
+      persistDoc('assets', { items: nextAssets });
+    }
+
+    if (txLiveInfo?.found && txLiveInfo.ticker === ticker && txLiveInfo.sheetRecord) {
+      upsertSheetRecordIntoStores(txLiveInfo);
+    }
+
+    syncTodaySnapshot(nextAssets, bondsRef.current, valuationRef.current, fiiValuationRef.current, settingsRef.current);
+
+    showToast(
+      editingTxId
+        ? 'Ordem atualizada e Dashboard recalculado!'
+        : migratedLegacy
+        ? 'Ordem salva (posição anterior vinculada ao histórico) e Dashboard atualizado!'
+        : 'Ordem salva e sincronizada com Dashboard!',
+      'success'
+    );
+
+    const savedLiveFound = txLiveInfo?.found && txLiveInfo.ticker === ticker;
     setEditingTxId(null);
+    setTxLiveInfo(null);
+    txLastQueriedRef.current = '';
     setTxForm({
       data: getTodayISO(),
       tipo: 'COMPRA',
       ticker: '',
       classe: 'AÇÃO',
-      corretora: 'XP',
+      corretora: defaultBroker,
       qtd: '',
       preco: '',
       taxas: '0',
       obs: ''
+    });
+
+    // Busca cotação/DY/teto/setor em background caso ainda não estivesse no Valuation/Planilha
+    if (!savedLiveFound) {
+      try {
+        const bgRes = await lookupTickerAcrossSheets(ticker, classe, true);
+        if (bgRes?.found) {
+          upsertSheetRecordIntoStores(bgRes);
+          showToast(`Cotação e teto de ${ticker} puxados de ${bgRes.source}!`, 'success');
+        }
+      } catch (err) {
+        // Falha silenciosa
+      }
+    }
+  };
+
+  /**
+   * Excluir ordem em Compras & Ordens:
+   * - Remove da lista de ordens
+   * - Recalcula imediatamente a posição no Dashboard (e REMOVE da 1ª tela se zerar!)
+   * - Atualiza/remove o marco de hoje no gráfico
+   */
+  const handleDeleteTransaction = (txObj) => {
+    const key = makePositionKey(txObj.ticker, txObj.corretora);
+    const remainingForKey = transactions.filter((t) => t.id !== txObj.id && makePositionKey(t.ticker, t.corretora) === key);
+    setConfirmState({
+      title: `Excluir ordem de ${txObj.ticker}?`,
+      description:
+        remainingForKey.length === 0
+          ? `Esta é a última ordem de ${txObj.ticker} (${txObj.corretora}). Ao excluir, o ativo também será removido da 1ª tela (Dashboard) e do gráfico de hoje.`
+          : `Remove esta ordem e recalcula automaticamente a quantidade e preço médio de ${txObj.ticker} (${txObj.corretora}) no Dashboard.`,
+      confirmLabel: 'Excluir e Sincronizar',
+      onConfirm: () => {
+        const nextTx = transactionsRef.current.filter((x) => x.id !== txObj.id);
+        setTransactions(nextTx);
+        transactionsRef.current = nextTx;
+        persistDoc('transactions', { items: nextTx });
+
+        const curAssets = assetsRef.current || [];
+        const existingIdx = curAssets.findIndex((a) => makePositionKey(a.ticker, a.corretora) === key);
+        const existingAsset = existingIdx >= 0 ? curAssets[existingIdx] : null;
+        const recomputed = recomputePositionForKey(key, nextTx, existingAsset, defaultBroker);
+        let nextAssets = [...curAssets];
+
+        if (!recomputed) {
+          nextAssets = curAssets.filter((a) => makePositionKey(a.ticker, a.corretora) !== key);
+        } else if (existingIdx >= 0) {
+          nextAssets[existingIdx] = recomputed;
+        }
+
+        setAssets(nextAssets);
+        assetsRef.current = nextAssets;
+        persistDoc('assets', { items: nextAssets });
+        syncTodaySnapshot(nextAssets, bondsRef.current, valuationRef.current, fiiValuationRef.current, settingsRef.current);
+
+        showToast(
+          !recomputed
+            ? `${txObj.ticker} removido das ordens e do Dashboard!`
+            : `Ordem excluída e posição de ${txObj.ticker} recalculada!`,
+          'success'
+        );
+      }
     });
   };
 
@@ -4163,7 +5352,7 @@ function CarteiraDanilloInner() {
       tipo: divForm.tipo,
       valor,
       status: divForm.status,
-      corretora: divForm.corretora.trim() || 'XP'
+      corretora: divForm.corretora.trim() || defaultBroker
     };
     const next = editingDivId
       ? dividends.map((d) => (d.id === editingDivId ? obj : d))
@@ -4177,7 +5366,7 @@ function CarteiraDanilloInner() {
       tipo: 'DIVIDENDO',
       valor: '',
       status: 'RECEBIDO',
-      corretora: 'XP'
+      corretora: defaultBroker
     });
   };
 
@@ -4195,7 +5384,7 @@ function CarteiraDanilloInner() {
       nome,
       tipo: bondForm.tipo,
       isReserva,
-      corretora: bondForm.corretora.trim() || 'XP',
+      corretora: bondForm.corretora.trim() || defaultBroker,
       dataAplicacao: bondForm.dataAplicacao || getTodayISO(),
       vencimento: bondForm.vencimento || '2030-01-01',
       valorAplicado,
@@ -4205,13 +5394,15 @@ function CarteiraDanilloInner() {
       ? bonds.map((b) => (b.id === editingBondId ? obj : b))
       : [...bonds, obj];
     setBonds(next);
+    bondsRef.current = next;
     persistDoc('bonds', { items: next }, editingBondId ? 'Título atualizado!' : 'Título adicionado!');
+    syncTodaySnapshot(assetsRef.current, next, valuationRef.current, fiiValuationRef.current, settingsRef.current);
     setEditingBondId(null);
     setBondForm({
       nome: '',
       tipo: 'IPCA+',
       isReserva: false,
-      corretora: 'XP',
+      corretora: defaultBroker,
       dataAplicacao: getTodayISO(),
       vencimento: '2035-05-15',
       valorAplicado: '',
@@ -4249,9 +5440,11 @@ function CarteiraDanilloInner() {
     };
     const next = editingValId
       ? valuationItems.map((v) => (v.id === editingValId ? obj : v))
-      : [...valuationItems, obj];
+      : [...valuationItems.filter((v) => String(v.ticker || '').toUpperCase() !== ticker), obj];
     setValuationItems(next);
-    persistDoc('valuation', { items: next }, `${ticker} salvo no Valuation!`);
+    valuationRef.current = next;
+    persistDoc('valuation', { items: next }, `${ticker} salvo e refletido no Dashboard!`);
+    syncTodaySnapshot(assetsRef.current, bondsRef.current, next, fiiValuationRef.current, settingsRef.current);
     setEditingValId(null);
     setStockLookupHint('');
     setValForm({
@@ -4284,9 +5477,11 @@ function CarteiraDanilloInner() {
     };
     const next = editingFiiId
       ? fiiValuationItems.map((f) => (f.id === editingFiiId ? obj : f))
-      : [...fiiValuationItems, obj];
+      : [...fiiValuationItems.filter((f) => String(f.ticker || '').toUpperCase() !== ticker), obj];
     setFiiValuationItems(next);
-    persistDoc('fiis_valuation', { items: next }, `${ticker} salvo nos FIIs!`);
+    fiiValuationRef.current = next;
+    persistDoc('fiis_valuation', { items: next }, `${ticker} salvo e refletido no Dashboard!`);
+    syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, next, settingsRef.current);
     setEditingFiiId(null);
     setFiiLookupHint('');
     setFiiForm({
@@ -4309,7 +5504,9 @@ function CarteiraDanilloInner() {
       ? parsed
       : [...valuationItems.filter((v) => !parsed.some((p) => p.ticker === v.ticker)), ...parsed];
     setValuationItems(next);
+    valuationRef.current = next;
     persistDoc('valuation', { items: next }, `${parsed.length} ação(ões) importada(s) da planilha!`);
+    syncTodaySnapshot(assetsRef.current, bondsRef.current, next, fiiValuationRef.current, settingsRef.current);
     setCsvValStocks('');
   };
 
@@ -4323,12 +5520,14 @@ function CarteiraDanilloInner() {
       ? parsed
       : [...fiiValuationItems.filter((f) => !parsed.some((p) => p.ticker === f.ticker)), ...parsed];
     setFiiValuationItems(next);
+    fiiValuationRef.current = next;
     persistDoc('fiis_valuation', { items: next }, `${parsed.length} FII(s) importado(s) da planilha!`);
+    syncTodaySnapshot(assetsRef.current, bondsRef.current, valuationRef.current, next, settingsRef.current);
     setCsvValFiis('');
   };
 
   const handleImportCsv = () => {
-    const parsed = parseCsvAssets(csvText);
+    const parsed = parseCsvAssets(csvText, defaultBroker);
     if (parsed.length === 0) {
       showToast('Nenhuma linha válida encontrada. Use TICKER,CLASSE,CORRETORA,QTD,PM,ATUAL,DY,TETO', 'warning');
       return;
@@ -4337,23 +5536,25 @@ function CarteiraDanilloInner() {
     if (csvMode === 'replace') {
       next = parsed;
     } else {
-      const map = new Map(assets.map((a) => [`${a.ticker}|${a.corretora}`, a]));
+      const map = new Map(assets.map((a) => [makePositionKey(a.ticker, a.corretora), a]));
       parsed.forEach((item) => {
-        const key = `${item.ticker}|${item.corretora}`;
+        const key = makePositionKey(item.ticker, item.corretora);
         const existing = map.get(key);
         map.set(key, existing ? { ...item, id: existing.id } : item);
       });
       next = Array.from(map.values());
     }
     setAssets(next);
+    assetsRef.current = next;
     persistDoc('assets', { items: next }, `${parsed.length} ativo(s) importado(s) via CSV!`);
+    syncTodaySnapshot(next, bondsRef.current, valuationRef.current, fiiValuationRef.current, settingsRef.current);
     setCsvText('');
   };
 
   const handleExportCsv = () => {
     const header = 'TICKER,CLASSE,CORRETORA,QTD,PM,ATUAL,DY,TETO,MOEDA,SETOR';
-    const lines = assets.map((a) =>
-      [a.ticker, a.classe, a.corretora, a.qtd, a.pm, a.atual, a.dy || 0, a.teto || 0, a.moeda || 'BRL', a.setor || ''].join(',')
+    const lines = enrichedAssets.map((a) =>
+      [a.ticker, a.classe, a.corretora, a.qtd, a.pm, a.atual, Number(a.dy.toFixed(2)), Number(a.teto.toFixed(2)), a.moeda || 'BRL', a.setor || ''].join(',')
     );
     const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -4489,6 +5690,11 @@ function CarteiraDanilloInner() {
     });
   };
 
+  const jumpToValuationTicker = (targetSubTab) => {
+    setValuationSubTab(targetSubTab || 'acoes');
+    setActiveTab('valuation');
+  };
+
   // ============================================================================
   // BLOQUEIO DE TELA SE NÃO ESTIVER LOGADO COM GOOGLE
   // ============================================================================
@@ -4506,10 +5712,6 @@ function CarteiraDanilloInner() {
     );
   }
 
-  const etfsListConfig =
-    Array.isArray(settings.etfsIntConfig) && settings.etfsIntConfig.length > 0
-      ? settings.etfsIntConfig
-      : DEFAULT_ETFS_INT;
   const etfsPesoSum = etfsListConfig.reduce((s, e) => s + safeNum(e.peso, 0), 0);
 
   // ============================================================================
@@ -4525,7 +5727,7 @@ function CarteiraDanilloInner() {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold text-white tracking-tight truncate">Carteira Danillo</div>
-            <div className="text-[11px] text-emerald-400/90 font-medium">Terminal Pro v3</div>
+            <div className="text-[11px] text-emerald-400/90 font-medium">Terminal Integrado v3.1</div>
           </div>
         </div>
 
@@ -4686,10 +5888,21 @@ function CarteiraDanilloInner() {
                 {NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard'}
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Visão consolidada em tempo real • Câmbio &amp; IPCA integrados
+                Abas sincronizadas entre si • Corretora padrão: <span className="text-emerald-300 font-semibold">{defaultBroker}</span>
+                {sheetStatus.lastSync ? ` • Último sync planilhas: ${sheetStatus.lastSync}` : ''}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => syncAllPortfolioFromSheets(false)}
+                disabled={syncingSheets}
+                className="px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+                title="Puxa cotações atuais, DY, preço-teto e setor de todos os ativos nas 2 Planilhas Google"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                {syncingSheets ? 'Atualizando...' : 'Atualizar Cotações'}
+              </button>
               <button
                 type="button"
                 onClick={fetchUsdBrl}
@@ -4755,6 +5968,27 @@ function CarteiraDanilloInner() {
           {/* ============================================================== */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
+              {/* Aviso rápido se houver ativos sem cotação puxada da planilha */}
+              {unlinkedPriceCount > 0 && (
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+                  <div className="flex items-center gap-2">
+                    <Info className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      <strong>{unlinkedPriceCount} ativo(s)</strong> ainda estão usando o preço médio como cotação atual (sem vínculo com Valuation/Planilhas).
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncingSheets}
+                    onClick={() => syncAllPortfolioFromSheets(false)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                    Puxar Cotações &amp; Teto agora
+                  </button>
+                </div>
+              )}
+
               {/* Filtros Multi-Corretora / Classe / Busca */}
               <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-3.5">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -4807,7 +6041,7 @@ function CarteiraDanilloInner() {
                       Sua conta Google está pronta e limpa!
                     </h3>
                     <p className="text-xs text-slate-400 max-w-xl">
-                      Comece adicionando seu primeiro ativo, importando um CSV da B3/Investidor10 ou carregando dados fictícios para testar todos os gráficos.
+                      Ao adicionar um ativo aqui, ele já preenche classe, cotação atual, DY e preço-teto automaticamente pelas planilhas e sincroniza com Compras &amp; Ordens e Valuation.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2 shrink-0">
@@ -4844,7 +6078,7 @@ function CarteiraDanilloInner() {
                 <KpiCard
                   title="Patrimônio Total"
                   value={formatBRL(scopeSummary.patrimonio, maskValues)}
-                  subtitle={`Consolidado (${selectedBroker}) com câmbio atual`}
+                  subtitle={`Consolidado (${selectedBroker}) com cotações vivas`}
                   icon={Wallet}
                   accentClass="text-emerald-400"
                   glowClass="from-emerald-500/15"
@@ -4954,7 +6188,7 @@ function CarteiraDanilloInner() {
                         Evolução Patrimonial vs Benchmarks
                       </h3>
                       <p className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                        <span>{portfolioSnapshots.length} marco(s) salvo(s) • Compare com CDI, IPCA e IBOV</span>
+                        <span>{portfolioSnapshots.length} marco(s) salvo(s) • Hoje acompanha sua carteira ao vivo</span>
                         {evolutionSeries.length >= 2 && (
                           <span
                             className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
@@ -5031,8 +6265,11 @@ function CarteiraDanilloInner() {
                       icon={Activity}
                       title="Sem histórico patrimonial ainda"
                       description="Adicione seus ativos ou clique em Marco Hoje para iniciar a curva de evolução."
-                      actionLabel="Registrar Marco Hoje"
-                      onAction={handleRegisterSnapshot}
+                      actionLabel="Adicionar Ativo"
+                      onAction={() => {
+                        setEditingAsset(null);
+                        setAssetModalOpen(true);
+                      }}
                     />
                   ) : (
                     <ResponsiveContainer width="100%" height={260}>
@@ -5175,7 +6412,7 @@ function CarteiraDanilloInner() {
                     <EmptyChartState
                       icon={TrendingUp}
                       title="Sem posições com custo"
-                      description="Cadastre preço médio e cotação atual para comparar ativos."
+                      description="Cadastre preço médio e puxe a cotação atual para comparar ativos."
                     />
                   ) : (
                     <ResponsiveContainer width="100%" height={230}>
@@ -5343,16 +6580,17 @@ function CarteiraDanilloInner() {
 
               {/* Tabela Consolidada de Posições */}
               <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-hidden">
-                <div className="px-5 py-3.5 bg-slate-950/50 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div className="px-5 py-3.5 bg-slate-950/50 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-white">
                     Posições Consolidadas ({filteredAssets.length})
                   </h3>
                   <span className="text-[11px] text-slate-400">
-                    Clique nos cabeçalhos para ordenar
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1" />
+                    Cotações, DY e Teto ligados ao Valuation • Clique no ticker para abrir
                   </span>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs min-w-[920px]">
+                  <table className="w-full text-left text-xs min-w-[940px]">
                     <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
                       <tr>
                         <th className="px-4 py-3 cursor-pointer hover:text-white" onClick={() => handleSort('ticker')}>
@@ -5361,7 +6599,7 @@ function CarteiraDanilloInner() {
                         <th className="px-4 py-3">Classe / Corretora</th>
                         <th className="px-4 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('qtd')}>Qtd</th>
                         <th className="px-4 py-3 text-right">PM</th>
-                        <th className="px-4 py-3 text-right">Atual</th>
+                        <th className="px-4 py-3 text-right">Atual (Live)</th>
                         <th className="px-4 py-3 text-right cursor-pointer hover:text-white" onClick={() => handleSort('valorBRL')}>
                           <span className="inline-flex items-center gap-1">Saldo BRL <ArrowUpDown className="w-3 h-3" /></span>
                         </th>
@@ -5385,7 +6623,18 @@ function CarteiraDanilloInner() {
                         filteredAssets.map((a) => (
                           <tr key={a.id} className="hover:bg-slate-800/30 transition">
                             <td className="px-4 py-3">
-                              <div className="font-bold text-white">{a.ticker}</div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  jumpToValuationTicker(
+                                    a.targetValTab || (a.classe === 'FII' ? 'fiis' : a.moeda === 'USD' ? 'etfs' : 'acoes')
+                                  )
+                                }
+                                className="font-bold text-white hover:text-emerald-300 transition text-left"
+                                title="Abrir na aba Valuation & Gordon"
+                              >
+                                {a.ticker}
+                              </button>
                               <div className="text-[10px] text-slate-400">
                                 {a.setor || 'Geral'} • {a.moeda}
                               </div>
@@ -5409,8 +6658,19 @@ function CarteiraDanilloInner() {
                             <td className="px-4 py-3 text-right tabular-nums text-slate-400">
                               {a.moeda === 'USD' ? formatUSD(a.pm, maskValues) : formatBRL(a.pm, maskValues)}
                             </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-slate-200">
-                              {a.moeda === 'USD' ? formatUSD(a.atual, maskValues) : formatBRL(a.atual, maskValues)}
+                            <td className="px-4 py-3 text-right tabular-nums">
+                              <div className="text-slate-200 font-semibold">
+                                {a.moeda === 'USD' ? formatUSD(a.atual, maskValues) : formatBRL(a.atual, maskValues)}
+                              </div>
+                              <div className="text-[9px] flex items-center justify-end gap-1 mt-0.5">
+                                {a.isLivePrice ? (
+                                  <span className="text-emerald-400 font-semibold">● {a.linkedSource}</span>
+                                ) : a.precoIgualPm ? (
+                                  <span className="text-amber-400">● Sem cotação</span>
+                                ) : (
+                                  <span className="text-slate-500">Manual</span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-right tabular-nums font-bold text-white">
                               {formatBRL(a.valorBRL, maskValues)}
@@ -5426,13 +6686,13 @@ function CarteiraDanilloInner() {
                             <td className="px-4 py-3 text-right tabular-nums text-slate-300">
                               {a.pesoPct.toFixed(1).replace('.', ',')}%
                             </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-amber-300">
+                            <td className="px-4 py-3 text-right tabular-nums text-amber-300 font-semibold">
                               {a.dy.toFixed(2).replace('.', ',')}%
                             </td>
                             <td className="px-4 py-3 text-center">
                               {a.teto > 0 ? (
                                 <div className="space-y-0.5">
-                                  <div className="text-[10px] tabular-nums text-slate-300">
+                                  <div className="text-[10px] tabular-nums text-slate-200 font-semibold">
                                     {a.moeda === 'USD' ? formatUSD(a.teto, maskValues) : formatBRL(a.teto, maskValues)}
                                   </div>
                                   <span
@@ -5466,7 +6726,7 @@ function CarteiraDanilloInner() {
                                   type="button"
                                   onClick={() => handleDeleteAsset(a)}
                                   className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                  title="Excluir ativo"
+                                  title="Excluir ativo e ordens vinculadas"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -5563,11 +6823,17 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] text-slate-400 block mb-1">Corretora</label>
                       <input
                         type="text"
+                        list="bond-broker-list"
                         value={bondForm.corretora}
                         onChange={(e) => setBondForm((f) => ({ ...f, corretora: e.target.value }))}
-                        placeholder="XP"
+                        placeholder={defaultBroker}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                       />
+                      <datalist id="bond-broker-list">
+                        {BROKER_SUGGESTIONS.map((b) => (
+                          <option key={b} value={b} />
+                        ))}
+                      </datalist>
                     </div>
                     <div>
                       <label className="text-[10px] text-slate-400 block mb-1">Data Aplicação</label>
@@ -5635,7 +6901,7 @@ function CarteiraDanilloInner() {
                             nome: '',
                             tipo: 'IPCA+',
                             isReserva: false,
-                            corretora: 'XP',
+                            corretora: defaultBroker,
                             dataAplicacao: getTodayISO(),
                             vencimento: '2035-05-15',
                             valorAplicado: '',
@@ -5752,7 +7018,7 @@ function CarteiraDanilloInner() {
                                         nome: b.nome,
                                         tipo: b.tipo,
                                         isReserva: Boolean(b.isReserva),
-                                        corretora: b.corretora || 'XP',
+                                        corretora: b.corretora || defaultBroker,
                                         dataAplicacao: b.dataAplicacao,
                                         vencimento: b.vencimento,
                                         valorAplicado: formatNumForInput(b.valorAplicado),
@@ -5766,9 +7032,11 @@ function CarteiraDanilloInner() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const next = bonds.filter((x) => x.id !== b.id);
+                                      const next = bondsRef.current.filter((x) => x.id !== b.id);
                                       setBonds(next);
+                                      bondsRef.current = next;
                                       persistDoc('bonds', { items: next }, 'Título excluído.');
+                                      syncTodaySnapshot(assetsRef.current, next, valuationRef.current, fiiValuationRef.current, settingsRef.current);
                                     }}
                                     className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
                                   >
@@ -5830,11 +7098,11 @@ function CarteiraDanilloInner() {
                   <button
                     type="button"
                     disabled={syncingSheets}
-                    onClick={() => syncOnlyMyTrackedAssets(false)}
+                    onClick={() => syncAllPortfolioFromSheets(false)}
                     className="px-3 py-1.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                    Atualizar Planilhas
+                    Atualizar Planilhas + Carteira
                   </button>
                   <button
                     type="button"
@@ -6184,92 +7452,103 @@ function CarteiraDanilloInner() {
                         ) : (
                           [...valuationRows]
                             .sort((a, b) => b.calc.margemBazinPct - a.calc.margemBazinPct)
-                            .map((v) => (
-                              <tr key={v.id} className="hover:bg-slate-800/30">
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-white">{v.ticker}</div>
-                                  <div className="text-[10px] text-slate-400">{v.setor}</div>
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-200">
-                                  {formatBRL(v.cotacao)}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-300">
-                                  <div>{formatBRL(v.calc.lpa)}</div>
-                                  <div className="text-[10px] text-slate-500">DPA: {formatBRL(v.calc.dpa)}</div>
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-amber-300 font-semibold">
-                                  {v.calc.dyProjPct.toFixed(2).replace('.', ',')}%
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums font-bold text-white">
-                                  {v.calc.precoTetoBazin > 0 ? formatBRL(v.calc.precoTetoBazin) : '—'}
-                                  <div className="text-[10px] font-normal text-slate-500">
-                                    DY {v.calc.dyExigidoUsadoPct.toFixed(1).replace('.', ',')}%
-                                  </div>
-                                </td>
-                                <td className={`px-4 py-3 text-right tabular-nums font-bold ${v.calc.margemBazinPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                  {v.calc.precoTetoBazin > 0 ? formatPct(v.calc.margemBazinPct) : '—'}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-violet-300">
-                                  {v.calc.gordonIpcaSheetPct !== null
-                                    ? `${v.calc.gordonIpcaSheetPct.toFixed(2).replace('.', ',')}%`
-                                    : <span className="text-slate-600">Sem ROE</span>}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-sky-300">
-                                  {v.calc.precoGordonReal ? formatBRL(v.calc.precoGordonReal) : '—'}
-                                </td>
-                                <td className="px-4 py-3 text-center">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold border whitespace-nowrap ${
-                                      v.calc.verdict === 'FORTE COMPRA'
-                                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                        : v.calc.verdict === 'COMPRA'
-                                        ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                                        : v.calc.verdict === 'CONFERIR PAPÉIS'
-                                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                    }`}
-                                  >
-                                    {v.calc.verdict}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                  <div className="inline-flex gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingValId(v.id);
-                                        setValForm({
-                                          ticker: v.ticker,
-                                          setor: v.setor || '',
-                                          cotacao: formatNumForInput(v.cotacao),
-                                          lucroProj: formatNumForInput(v.lucroProj),
-                                          papeis: formatNumForInput(v.papeis),
-                                          payout: formatNumForInput(v.payout),
-                                          roe: v.roe !== '' && v.roe !== undefined && v.roe !== null ? formatNumForInput(v.roe) : '',
-                                          dyExigido: v.dyExigido !== '' && v.dyExigido !== undefined ? formatNumForInput(v.dyExigido) : ''
-                                        });
-                                      }}
-                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
-                                      title="Editar"
+                            .map((v) => {
+                              const owned = ownedQtyByTicker.get(String(v.ticker || '').toUpperCase());
+                              return (
+                                <tr key={v.id} className="hover:bg-slate-800/30">
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-bold text-white">{v.ticker}</span>
+                                      {owned && (
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                          Carteira: {owned.qtd.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">{v.setor}</div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-slate-200">
+                                    {formatBRL(v.cotacao)}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                                    <div>{formatBRL(v.calc.lpa)}</div>
+                                    <div className="text-[10px] text-slate-500">DPA: {formatBRL(v.calc.dpa)}</div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-amber-300 font-semibold">
+                                    {v.calc.dyProjPct.toFixed(2).replace('.', ',')}%
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums font-bold text-white">
+                                    {v.calc.precoTetoBazin > 0 ? formatBRL(v.calc.precoTetoBazin) : '—'}
+                                    <div className="text-[10px] font-normal text-slate-500">
+                                      DY {v.calc.dyExigidoUsadoPct.toFixed(1).replace('.', ',')}%
+                                    </div>
+                                  </td>
+                                  <td className={`px-4 py-3 text-right tabular-nums font-bold ${v.calc.margemBazinPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {v.calc.precoTetoBazin > 0 ? formatPct(v.calc.margemBazinPct) : '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-violet-300">
+                                    {v.calc.gordonIpcaSheetPct !== null
+                                      ? `${v.calc.gordonIpcaSheetPct.toFixed(2).replace('.', ',')}%`
+                                      : <span className="text-slate-600">Sem ROE</span>}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-sky-300">
+                                    {v.calc.precoGordonReal ? formatBRL(v.calc.precoGordonReal) : '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-center">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold border whitespace-nowrap ${
+                                        v.calc.verdict === 'FORTE COMPRA'
+                                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                          : v.calc.verdict === 'COMPRA'
+                                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                          : v.calc.verdict === 'CONFERIR PAPÉIS'
+                                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                      }`}
                                     >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = valuationItems.filter((x) => x.id !== v.id);
-                                        setValuationItems(next);
-                                        persistDoc('valuation', { items: next }, `${v.ticker} removido.`);
-                                      }}
-                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                      title="Excluir"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
+                                      {v.calc.verdict}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <div className="inline-flex gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingValId(v.id);
+                                          setValForm({
+                                            ticker: v.ticker,
+                                            setor: v.setor || '',
+                                            cotacao: formatNumForInput(v.cotacao),
+                                            lucroProj: formatNumForInput(v.lucroProj),
+                                            papeis: formatNumForInput(v.papeis),
+                                            payout: formatNumForInput(v.payout),
+                                            roe: v.roe !== '' && v.roe !== undefined && v.roe !== null ? formatNumForInput(v.roe) : '',
+                                            dyExigido: v.dyExigido !== '' && v.dyExigido !== undefined ? formatNumForInput(v.dyExigido) : ''
+                                          });
+                                        }}
+                                        className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                                        title="Editar"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = valuationItems.filter((x) => x.id !== v.id);
+                                          setValuationItems(next);
+                                          valuationRef.current = next;
+                                          persistDoc('valuation', { items: next }, `${v.ticker} removido.`);
+                                        }}
+                                        className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+                                        title="Excluir"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
                         )}
                       </tbody>
                     </table>
@@ -6536,74 +7815,85 @@ function CarteiraDanilloInner() {
                         ) : (
                           [...fiiValuationRows]
                             .sort((a, b) => b.calc.margemPct - a.calc.margemPct)
-                            .map((f) => (
-                              <tr key={f.id} className="hover:bg-slate-800/30">
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-white">{f.ticker}</div>
-                                  <div className="text-[10px] text-slate-400">{f.segmento}</div>
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-200">{formatBRL(f.cotacao)}</td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-300">{formatBRL(f.divMensalProj)}</td>
-                                <td className="px-4 py-3 text-right tabular-nums text-amber-300 font-semibold">
-                                  {f.calc.dyProjPct.toFixed(2).replace('.', ',')}%
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-300">
-                                  {f.calc.hasPvp ? f.calc.pvpVal.toFixed(2).replace('.', ',') : '—'}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums font-bold text-white">
-                                  {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
-                                  <div className="text-[10px] font-normal text-slate-500">
-                                    Alvo {f.calc.dyAlvoPct.toFixed(1).replace('.', ',')}%
-                                  </div>
-                                </td>
-                                <td className={`px-4 py-3 text-right tabular-nums font-bold ${f.calc.margemPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                  {f.calc.precoTeto > 0 ? formatPct(f.calc.margemPct) : '—'}
-                                </td>
-                                <td className="px-4 py-3 text-center">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
-                                      f.calc.elegivel
-                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                    }`}
-                                  >
-                                    {f.calc.verdict}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                  <div className="inline-flex gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingFiiId(f.id);
-                                        setFiiForm({
-                                          ticker: f.ticker,
-                                          segmento: f.segmento || '',
-                                          cotacao: formatNumForInput(f.cotacao),
-                                          divMensalProj: formatNumForInput(f.divMensalProj),
-                                          dyAlvo: f.dyAlvo !== '' && f.dyAlvo !== undefined ? formatNumForInput(f.dyAlvo) : '',
-                                          pvp: f.pvp !== '' && f.pvp !== undefined ? formatNumForInput(f.pvp) : ''
-                                        });
-                                      }}
-                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                            .map((f) => {
+                              const owned = ownedQtyByTicker.get(String(f.ticker || '').toUpperCase());
+                              return (
+                                <tr key={f.id} className="hover:bg-slate-800/30">
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-bold text-white">{f.ticker}</span>
+                                      {owned && (
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                          Carteira: {owned.qtd.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">{f.segmento}</div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-slate-200">{formatBRL(f.cotacao)}</td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-slate-300">{formatBRL(f.divMensalProj)}</td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-amber-300 font-semibold">
+                                    {f.calc.dyProjPct.toFixed(2).replace('.', ',')}%
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                                    {f.calc.hasPvp ? f.calc.pvpVal.toFixed(2).replace('.', ',') : '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-right tabular-nums font-bold text-white">
+                                    {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
+                                    <div className="text-[10px] font-normal text-slate-500">
+                                      Alvo {f.calc.dyAlvoPct.toFixed(1).replace('.', ',')}%
+                                    </div>
+                                  </td>
+                                  <td className={`px-4 py-3 text-right tabular-nums font-bold ${f.calc.margemPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {f.calc.precoTeto > 0 ? formatPct(f.calc.margemPct) : '—'}
+                                  </td>
+                                  <td className="px-4 py-3 text-center">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                                        f.calc.elegivel
+                                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                          : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                      }`}
                                     >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = fiiValuationItems.filter((x) => x.id !== f.id);
-                                        setFiiValuationItems(next);
-                                        persistDoc('fiis_valuation', { items: next }, `${f.ticker} removido.`);
-                                      }}
-                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))
+                                      {f.calc.verdict}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <div className="inline-flex gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingFiiId(f.id);
+                                          setFiiForm({
+                                            ticker: f.ticker,
+                                            segmento: f.segmento || '',
+                                            cotacao: formatNumForInput(f.cotacao),
+                                            divMensalProj: formatNumForInput(f.divMensalProj),
+                                            dyAlvo: f.dyAlvo !== '' && f.dyAlvo !== undefined ? formatNumForInput(f.dyAlvo) : '',
+                                            pvp: f.pvp !== '' && f.pvp !== undefined ? formatNumForInput(f.pvp) : ''
+                                          });
+                                        }}
+                                        className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = fiiValuationItems.filter((x) => x.id !== f.id);
+                                          setFiiValuationItems(next);
+                                          fiiValuationRef.current = next;
+                                          persistDoc('fiis_valuation', { items: next }, `${f.ticker} removido.`);
+                                        }}
+                                        className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
                         )}
                       </tbody>
                     </table>
@@ -6687,13 +7977,17 @@ function CarteiraDanilloInner() {
                   <div className="space-y-2.5">
                     {etfsListConfig.map((etf, idx) => {
                       const plan = aportePlanner.etfsPlan.find((p) => p.ticker === etf.ticker);
+                      const owned = ownedQtyByTicker.get(String(etf.ticker || '').toUpperCase());
                       return (
                         <div
                           key={etf.id || `${etf.ticker}-${idx}`}
                           className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end bg-slate-950/60 border border-slate-800 rounded-xl p-3"
                         >
                           <div className="col-span-1 sm:col-span-2">
-                            <label className="text-[10px] text-slate-400 block mb-1">Ticker</label>
+                            <label className="text-[10px] text-slate-400 flex items-center gap-1 mb-1">
+                              Ticker
+                              {owned && <span className="text-amber-300 font-bold">({owned.qtd})</span>}
+                            </label>
                             <input
                               type="text"
                               value={etf.ticker}
@@ -6841,10 +8135,10 @@ function CarteiraDanilloInner() {
                       <div>
                         <h3 className="text-sm font-bold text-white flex items-center gap-2">
                           <Link2 className="w-4 h-4 text-violet-400" />
-                          Conexão sob Demanda com as 2 Planilhas Google
+                          Conexão Automática com as 2 Planilhas Google
                         </h3>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          Cole o ID ou URL completa da planilha (compartilhada como &quot;Qualquer pessoa com o link pode ver&quot;). O app consulta apenas os tickers que você usa.
+                          Sempre que você adiciona ou atualiza um ativo (Ação, FII ou ETF), o app consulta apenas os seus tickers nessas abas e atualiza Dashboard e Valuation juntos.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -6866,12 +8160,12 @@ function CarteiraDanilloInner() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => syncOnlyMyTrackedAssets(false)}
+                          onClick={() => syncAllPortfolioFromSheets(false)}
                           disabled={syncingSheets}
                           className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                          Atualizar Meus Ativos
+                          Atualizar Todos os Ativos
                         </button>
                       </div>
                     </div>
@@ -7114,19 +8408,89 @@ function CarteiraDanilloInner() {
                       <option value="VENDA">VENDA</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Ticker</label>
-                    <input
-                      type="text"
-                      required
-                      value={txForm.ticker}
-                      onChange={(e) => setTxForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-                      placeholder="Ex.: BBAS3"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
-                    />
+                  <div className="col-span-2">
+                    <label className="text-[10px] text-slate-400 block mb-1">Ticker (Auto-Fill Classe &amp; Cotação)</label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        list="tx-known-ticker-list"
+                        value={txForm.ticker}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          const guessed = inferAssetInfoFromTicker(val, settings.etfsIntConfig);
+                          if (txLastQueriedRef.current !== val.trim()) {
+                            txLastQueriedRef.current = '';
+                          }
+                          setTxLiveInfo(null);
+                          setTxForm((f) => ({
+                            ...f,
+                            ticker: val,
+                            classe: guessed?.confident ? guessed.classe : f.classe
+                          }));
+                        }}
+                        onBlur={() => {
+                          const tk = txForm.ticker.trim().toUpperCase();
+                          if (tk.length >= 2 && txLastQueriedRef.current !== tk && !editingTxId) {
+                            runTxTickerLookup(tk, txForm.classe, false);
+                          }
+                        }}
+                        placeholder="Ex.: BBSE3, XPML11, VOO"
+                        className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                      />
+                      <datalist id="tx-known-ticker-list">
+                        {knownTickers.map((tk) => (
+                          <option key={tk} value={tk} />
+                        ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        disabled={txLookupLoading || !txForm.ticker.trim()}
+                        onClick={() => runTxTickerLookup(txForm.ticker, txForm.classe, true)}
+                        className="px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold disabled:opacity-40"
+                        title="Puxar cotação atual e teto da planilha"
+                      >
+                        {txLookupLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </div>
+
+                  {txLiveInfo && (
+                    <div
+                      className={`col-span-2 rounded-xl px-3 py-2 text-[10.5px] border ${
+                        txLiveInfo.found
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                          : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                      }`}
+                    >
+                      {txLiveInfo.found ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <strong>{txLiveInfo.classe}</strong> • Atual:{' '}
+                            <strong>{txLiveInfo.moeda === 'USD' ? formatUSD(txLiveInfo.cotacao) : formatBRL(txLiveInfo.cotacao)}</strong>
+                            {txLiveInfo.teto > 0 ? ` • Teto ${formatBRL(txLiveInfo.teto)}` : ''}
+                            {txLiveInfo.dy > 0 ? ` • DY ${txLiveInfo.dy.toFixed(1).replace('.', ',')}%` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTxForm((f) => ({ ...f, preco: formatNumForInput(txLiveInfo.cotacao, 2) }))
+                            }
+                            className="underline font-bold text-emerald-300"
+                          >
+                            Usar preço atual
+                          </button>
+                        </div>
+                      ) : (
+                        <span>
+                          {txLiveInfo.ticker} não localizado na planilha. A ordem será salva normalmente.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Classe</label>
+                    <label className="text-[10px] text-slate-400 block mb-1">Classe (Auto)</label>
                     <select
                       value={txForm.classe}
                       onChange={(e) => setTxForm((f) => ({ ...f, classe: e.target.value }))}
@@ -7137,14 +8501,14 @@ function CarteiraDanilloInner() {
                       ))}
                     </select>
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <label className="text-[10px] text-slate-400 block mb-1">Corretora</label>
                     <input
                       type="text"
                       list="tx-broker-list"
                       value={txForm.corretora}
                       onChange={(e) => setTxForm((f) => ({ ...f, corretora: e.target.value }))}
-                      placeholder="XP"
+                      placeholder={defaultBroker}
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                     />
                     <datalist id="tx-broker-list">
@@ -7165,7 +8529,7 @@ function CarteiraDanilloInner() {
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Preço Unit.</label>
+                    <label className="text-[10px] text-slate-400 block mb-1">Preço Pago (Unit.)</label>
                     <DecimalInput
                       emitString
                       required
@@ -7204,7 +8568,7 @@ function CarteiraDanilloInner() {
                       onChange={(e) => setTxApplyPosition(e.target.checked)}
                       className="rounded accent-emerald-500"
                     />
-                    Atualizar posição e preço médio no Dashboard
+                    Sincronizar posição no Dashboard e Valuation
                   </label>
                 )}
                 <div className="flex gap-2 pt-1">
@@ -7212,19 +8576,21 @@ function CarteiraDanilloInner() {
                     type="submit"
                     className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
                   >
-                    {editingTxId ? 'Atualizar Ordem' : 'Salvar Ordem'}
+                    {editingTxId ? 'Atualizar e Recalcular' : 'Salvar Ordem'}
                   </button>
                   {editingTxId && (
                     <button
                       type="button"
                       onClick={() => {
                         setEditingTxId(null);
+                        setTxLiveInfo(null);
+                        txLastQueriedRef.current = '';
                         setTxForm({
                           data: getTodayISO(),
                           tipo: 'COMPRA',
                           ticker: '',
                           classe: 'AÇÃO',
-                          corretora: 'XP',
+                          corretora: defaultBroker,
                           qtd: '',
                           preco: '',
                           taxas: '0',
@@ -7241,9 +8607,14 @@ function CarteiraDanilloInner() {
 
               <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-hidden">
                 <div className="px-4 py-3 bg-slate-950/50 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white">
-                    Histórico de Ordens ({transactions.filter((t) => txFilter === 'TODAS' || t.tipo === txFilter).length})
-                  </span>
+                  <div>
+                    <span className="text-xs font-bold text-white">
+                      Histórico de Ordens ({transactions.filter((t) => txFilter === 'TODAS' || t.tipo === txFilter).length})
+                    </span>
+                    <p className="text-[10px] text-slate-400">
+                      Excluir ou editar qualquer ordem recalcula/remove automaticamente na 1ª tela (Dashboard).
+                    </p>
+                  </div>
                   <div className="flex gap-1.5">
                     {['TODAS', 'COMPRA', 'VENDA'].map((f) => (
                       <button
@@ -7269,7 +8640,7 @@ function CarteiraDanilloInner() {
                         <th className="px-4 py-3">Tipo</th>
                         <th className="px-4 py-3">Ativo / Corretora</th>
                         <th className="px-4 py-3 text-right">Qtd</th>
-                        <th className="px-4 py-3 text-right">Preço</th>
+                        <th className="px-4 py-3 text-right">Preço Pago</th>
                         <th className="px-4 py-3 text-right">Total</th>
                         <th className="px-4 py-3 text-right">Ações</th>
                       </tr>
@@ -7322,12 +8693,14 @@ function CarteiraDanilloInner() {
                                       type="button"
                                       onClick={() => {
                                         setEditingTxId(t.id);
+                                        setTxLiveInfo(null);
+                                        txLastQueriedRef.current = t.ticker;
                                         setTxForm({
                                           data: t.data,
                                           tipo: t.tipo,
                                           ticker: t.ticker,
                                           classe: t.classe,
-                                          corretora: t.corretora,
+                                          corretora: t.corretora || defaultBroker,
                                           qtd: formatNumForInput(t.qtd),
                                           preco: formatNumForInput(t.preco),
                                           taxas: formatNumForInput(t.taxas || 0),
@@ -7335,26 +8708,15 @@ function CarteiraDanilloInner() {
                                         });
                                       }}
                                       className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
-                                      title="Editar ordem"
+                                      title="Editar ordem e recalcular posição"
                                     >
                                       <Edit3 className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        setConfirmState({
-                                          title: `Excluir ordem de ${t.ticker}?`,
-                                          description: 'Remove apenas o registro do histórico (não altera sua posição atual).',
-                                          confirmLabel: 'Excluir',
-                                          onConfirm: () => {
-                                            const next = transactions.filter((x) => x.id !== t.id);
-                                            setTransactions(next);
-                                            persistDoc('transactions', { items: next }, 'Ordem excluída.');
-                                          }
-                                        })
-                                      }
+                                      onClick={() => handleDeleteTransaction(t)}
                                       className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                      title="Excluir ordem"
+                                      title="Excluir ordem e atualizar Dashboard"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
@@ -7500,11 +8862,25 @@ function CarteiraDanilloInner() {
                       <input
                         type="text"
                         required
+                        list="div-known-ticker-list"
                         value={divForm.ticker}
-                        onChange={(e) => setDivForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
+                        onChange={(e) => {
+                          const tk = e.target.value.toUpperCase();
+                          const matchAsset = assets.find((a) => String(a.ticker || '').toUpperCase() === tk);
+                          setDivForm((f) => ({
+                            ...f,
+                            ticker: tk,
+                            corretora: matchAsset?.corretora || f.corretora || defaultBroker
+                          }));
+                        }}
                         placeholder="XPML11"
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
                       />
+                      <datalist id="div-known-ticker-list">
+                        {knownTickers.map((tk) => (
+                          <option key={tk} value={tk} />
+                        ))}
+                      </datalist>
                     </div>
                     <div>
                       <label className="text-[10px] text-slate-400 block mb-1">Tipo</label>
@@ -7545,11 +8921,17 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] text-slate-400 block mb-1">Corretora</label>
                       <input
                         type="text"
+                        list="div-broker-list"
                         value={divForm.corretora}
                         onChange={(e) => setDivForm((f) => ({ ...f, corretora: e.target.value }))}
-                        placeholder="XP"
+                        placeholder={defaultBroker}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                       />
+                      <datalist id="div-broker-list">
+                        {BROKER_SUGGESTIONS.map((b) => (
+                          <option key={b} value={b} />
+                        ))}
+                      </datalist>
                     </div>
                   </div>
                   <div className="flex gap-2 pt-1">
@@ -7570,7 +8952,7 @@ function CarteiraDanilloInner() {
                             tipo: 'DIVIDENDO',
                             valor: '',
                             status: 'RECEBIDO',
-                            corretora: 'XP'
+                            corretora: defaultBroker
                           });
                         }}
                         className="px-3 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold"
@@ -7635,7 +9017,7 @@ function CarteiraDanilloInner() {
                                       tipo: d.tipo,
                                       valor: formatNumForInput(d.valor),
                                       status: d.status,
-                                      corretora: d.corretora || 'XP'
+                                      corretora: d.corretora || defaultBroker
                                     });
                                   }}
                                   className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
@@ -7695,7 +9077,7 @@ function CarteiraDanilloInner() {
                   rows={8}
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
-                  placeholder={'PETR4,AÇÃO,XP,20,34.50,38.20,10.2,41.00,BRL,Petróleo\nXPML11,FII,XP,6,"108,00","104,50",10.5,122.00,BRL,Shopping'}
+                  placeholder={'PETR4,AÇÃO,ITAU,20,34.50,38.20,10.2,41.00,BRL,Petróleo\nXPML11,FII,ITAU,6,"108,00","104,50",10.5,122.00,BRL,Shopping'}
                   className="w-full p-3.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500"
                 />
 
@@ -7727,7 +9109,7 @@ function CarteiraDanilloInner() {
                       type="button"
                       onClick={() =>
                         setCsvText(
-                          'PETR4,AÇÃO,XP,20,34.50,38.20,10.2,41.00,BRL,Petróleo\nXPML11,FII,XP,6,108.00,104.50,10.5,122.00,BRL,Shopping\nVOO,ETF,Avenue,0.25,510.00,540.00,1.3,0,USD,S&P 500'
+                          'PETR4,AÇÃO,ITAU,20,34.50,38.20,10.2,41.00,BRL,Petróleo\nXPML11,FII,ITAU,6,108.00,104.50,10.5,122.00,BRL,Shopping\nVOO,ETF,Avenue,0.25,510.00,540.00,1.3,0,USD,S&P 500'
                         )
                       }
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
@@ -7813,9 +9195,35 @@ function CarteiraDanilloInner() {
                 <div className="xl:col-span-6 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-4">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <Settings className="w-4 h-4 text-amber-400" />
-                    Câmbio, IPCA &amp; Benchmarks
+                    Corretora Padrão, Câmbio &amp; Benchmarks
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[10px] uppercase text-slate-400 block mb-1">Corretora Padrão</label>
+                      <input
+                        type="text"
+                        list="cfg-broker-list"
+                        value={settings.defaultBroker || DEFAULT_BROKER}
+                        onChange={(e) => setSettings((s) => ({ ...s, defaultBroker: e.target.value.toUpperCase() }))}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-emerald-300"
+                      />
+                      <datalist id="cfg-broker-list">
+                        {BROKER_SUGGESTIONS.map((b) => (
+                          <option key={b} value={b} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div className="flex items-end pb-1">
+                      <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.autoSyncSheets !== false}
+                          onChange={(e) => setSettings((s) => ({ ...s, autoSyncSheets: e.target.checked }))}
+                          className="rounded accent-violet-500"
+                        />
+                        Auto-puxar cotações ao abrir
+                      </label>
+                    </div>
                     <div>
                       <label className="text-[10px] uppercase text-slate-400 block mb-1">USD / BRL</label>
                       <div className="flex gap-1.5">
@@ -8120,7 +9528,11 @@ function CarteiraDanilloInner() {
       <AssetModal
         open={assetModalOpen}
         initialAsset={editingAsset}
+        defaultBroker={defaultBroker}
         usdBrl={settings.usdBrl}
+        knownTickers={knownTickers}
+        etfsConfig={etfsListConfig}
+        onLookupTicker={lookupTickerAcrossSheets}
         onClose={() => {
           setAssetModalOpen(false);
           setEditingAsset(null);
