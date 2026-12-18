@@ -893,7 +893,6 @@ export default function App() {
     }
     showToast(`Marco de patrimônio salvo (${today}).`, 'success');
   };
-  }, [assets, transactions, usdRate, settings.targets]);
 
   const byClassPerformance = useMemo(() => {
     const classes = Object.keys(CLASS_COLORS);
