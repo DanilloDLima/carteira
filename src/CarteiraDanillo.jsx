@@ -322,16 +322,6 @@ const DEMO_FIIS = [
   { id: 'demo-f6', ticker: 'GGRC11', segmento: 'Logística', cotacao: 10.2, divMensalProj: 0.098, dyAlvo: '', pvp: 0.9 }
 ];
 
-// 6 FIIs de referência editáveis (substitua ou cole direto da sua planilha de FIIs)
-const DEMO_FIIS = [
-  { id: 'demo-f1', ticker: 'XPML11', segmento: 'Shopping', cotacao: 104.5, divMensalProj: 0.92, dyAlvo: 9.0, pvp: 0.93 },
-  { id: 'demo-f2', ticker: 'XPLG11', segmento: 'Logística', cotacao: 98.2, divMensalProj: 0.78, dyAlvo: 9.0, pvp: 0.89 },
-  { id: 'demo-f3', ticker: 'MXRF11', segmento: 'Papel', cotacao: 9.75, divMensalProj: 0.1, dyAlvo: 11.0, pvp: 1.02 },
-  { id: 'demo-f4', ticker: 'BTCI11', segmento: 'Papel', cotacao: 9.1, divMensalProj: 0.095, dyAlvo: 11.0, pvp: 0.9 },
-  { id: 'demo-f5', ticker: 'GARE11', segmento: 'Renda Urbana', cotacao: 8.85, divMensalProj: 0.092, dyAlvo: 10.0, pvp: 0.95 },
-  { id: 'demo-f6', ticker: 'GGRC11', segmento: 'Logística', cotacao: 10.2, divMensalProj: 0.098, dyAlvo: 10.0, pvp: 0.9 }
-];
-
 // Feriados nacionais fixos (MM-DD) para cálculo aproximado de dias úteis no Tesouro
 const FIXED_BR_HOLIDAYS = new Set([
   '01-01',
@@ -1585,6 +1575,90 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Rateia o orçamento de forma igualitária (ou ponderada pela MS) em cotas inteiras
+ * e reaproveita as sobras (+1 cota em quem recebeu menos / menor % da meta)
+ * até restar o menor valor possível.
+ */
+function allocateEqualWithLeftover(items, budget, mode = 'igual') {
+  const safeBudget = Math.max(0, safeNum(budget, 0));
+  const validItems = (items || []).filter((item) => parseLocaleNumber(item.cotacao, 0) > 0);
+
+  if (validItems.length === 0 || safeBudget <= 0) {
+    return {
+      allocations: validItems.map((item) => ({
+        ...item,
+        alocado: 0,
+        cotasBase: 0,
+        cotasExtras: 0,
+        cotas: 0,
+        gasto: 0
+      })),
+      gastoTotal: 0,
+      sobra: safeBudget
+    };
+  }
+
+  const totalWeight = validItems.reduce(
+    (sum, item) => sum + Math.max(0.5, safeNum(item.weightScore, 1)),
+    0
+  );
+
+  const allocations = validItems.map((item) => {
+    const preco = parseLocaleNumber(item.cotacao, 0);
+    const weight = Math.max(0.5, safeNum(item.weightScore, 1));
+    const alocado = mode === 'ms' ? safeBudget * (weight / totalWeight) : safeBudget / validItems.length;
+    const cotasBase = preco > 0 ? Math.floor(alocado / preco) : 0;
+    const gasto = cotasBase * preco;
+    return {
+      ...item,
+      preco,
+      weight,
+      alocado,
+      cotasBase,
+      cotasExtras: 0,
+      cotas: cotasBase,
+      gasto
+    };
+  });
+
+  let gastoTotal = allocations.reduce((sum, a) => sum + a.gasto, 0);
+  let leftover = Math.max(0, safeBudget - gastoTotal);
+
+  // Reaproveita sobras comprando +1 cota no ativo mais atrás no rateio
+  let iter = 0;
+  while (iter < 2000) {
+    const affordable = allocations.filter((a) => a.preco > 0 && a.preco <= leftover + 1e-6);
+    if (affordable.length === 0) break;
+
+    affordable.sort((a, b) => {
+      if (mode === 'ms') {
+        const rA = a.alocado > 0 ? a.gasto / a.alocado : 0;
+        const rB = b.alocado > 0 ? b.gasto / b.alocado : 0;
+        if (Math.abs(rA - rB) > 1e-6) return rA - rB;
+      } else if (Math.abs(a.gasto - b.gasto) > 0.01) {
+        return a.gasto - b.gasto;
+      }
+      if (Math.abs(b.weight - a.weight) > 1e-6) return b.weight - a.weight;
+      return a.preco - b.preco;
+    });
+
+    const chosen = affordable[0];
+    chosen.cotasExtras += 1;
+    chosen.cotas += 1;
+    chosen.gasto += chosen.preco;
+    gastoTotal += chosen.preco;
+    leftover = Math.max(0, safeBudget - gastoTotal);
+    iter += 1;
+  }
+
+  return {
+    allocations: allocations.map(({ preco, weight, ...rest }) => rest),
+    gastoTotal,
+    sobra: Math.max(0, safeBudget - gastoTotal)
+  };
 }
 
 // ============================================================================
@@ -3433,32 +3507,39 @@ function CarteiraDanilloInner() {
   const allocData = useMemo(() => {
     const map = new Map();
     const scopedAssets = enrichedAssets.filter((a) => selectedBroker === 'TODAS' || a.corretora === selectedBroker);
+    const scopedBonds = bondRows.filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker);
+
+    if (allocView === 'classe') {
+      scopedAssets.forEach((a) => {
+        const k = a.classe || 'OUTROS';
+        map.set(k, (map.get(k) || 0) + a.valorBRL);
+      });
+      if (scopedBonds.length > 0) {
+        const resSum = scopedBonds.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
+        const passaMs = !v.calc.papeisSuspeito && v.calc.precoTetoBazin > 0 && msBazin >= msMinAcoes;
+        const passaDy = !hasDyMinAcoes || v.calc.dyProjPct >= dyMinAcoes;
+        const passaRoe = !exigirRoe || v.calc.hasRoe;
+        const passaGordon =
+          !exigirGordon ||
+          (!v.calc.hasRoe && !exigirRoe) ||
+          (v.calc.gordonIpcaSheetPct !== null && v.calc.gordonIpcaSheetPct >= gordonMinAcoes);
+        return {
+          ...v,
+          msBazin,
+          margemRank,
+          tetoRank,
+          passaMs,
+          passaDy,
+          passaRoe,
+          passaGordon,
+          weightScore: Math.max(0.5, msBazin)
+        };
+      })
       .sort((a, b) => {
         if (Boolean(a.calc.papeisSuspeito) !== Boolean(b.calc.papeisSuspeito)) {
           return a.calc.papeisSuspeito ? 1 : -1;
         }
         return b.margemRank - a.margemRank;
-      });
-      if (scopedBonds.length > 0) {
-        const resSum = scopedBonds.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
-        const lpSum = scopedBonds.filter((b) => !b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
-        if (lpSum > 0) map.set('RENDA FIXA', (map.get('RENDA FIXA') || 0) + lpSum);
-        if (resSum > 0) map.set('TESOURO RESERVA', (map.get('TESOURO RESERVA') || 0) + resSum);
-      }
-      return Array.from(map.entries())
-        .filter(([, v]) => v > 0.01)
-        .map(([name, value]) => ({
-          name,
-          value: Number(value.toFixed(2)),
-          fill: CLASS_COLORS[name] || '#64748b'
-        }))
-        .sort((a, b) => b.value - a.value);
-    }
-
-    if (allocView === 'corretora') {
-      scopedAssets.forEach((a) => {
-        const k = a.corretora || 'Outras';
-        map.set(k, (map.get(k) || 0) + a.valorBRL);
       });
       scopedBonds.forEach((b) => {
         const k = b.corretora || 'Outras';
@@ -7290,138 +7371,6 @@ function CarteiraDanilloInner() {
                     </button>
                   </div>
 
-                  <datalist id="sheet-etfs-list">
-                    {sheetCatalog.etfs.map((e) => (
-                      <option key={e.ticker} value={e.ticker} />
-                    ))}
-                  </datalist>
-
-                  <div className="space-y-3">
-                    {(settings.etfsIntConfig || DEFAULT_ETFS_INT).map((etf, idx) => (
-                      <div
-                        key={etf.id || `${etf.ticker}-${idx}`}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-4 items-end"
-                      >
-                        <div className="sm:col-span-4">
-                          <label className="text-[10px] text-slate-400 block mb-1">Ticker (Col A)</label>
-                          <div className="flex gap-1.5">
-                            <input
-                              type="text"
-                              list="sheet-etfs-list"
-                              value={etf.ticker}
-                              onChange={(e) => {
-                                const val = e.target.value.toUpperCase();
-                                const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
-                                nextEtfs[idx] = { ...nextEtfs[idx], ticker: val };
-                                setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                                if (sheetCatalog.etfs.some((x) => x.ticker === val)) {
-                                  applyEtfPriceFromSheet(idx, val, false);
-                                }
-                              }}
-                              className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-white"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => applyEtfPriceFromSheet(idx, etf.ticker, true)}
-                              className="px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-[10px] font-semibold"
-                              title="Puxar cotação em dólar da Planilha 1"
-                            >
-                              US$
-                            </button>
-                          </div>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <label className="text-[10px] text-slate-400 block mb-1">Peso (%)</label>
-                          <input
-                            type="number"
-                            value={etf.peso}
-                            onChange={(e) => {
-                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
-                              nextEtfs[idx] = { ...nextEtfs[idx], peso: safeNum(e.target.value, 0) };
-                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                            }}
-                            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                          />
-                        </div>
-                        <div className="sm:col-span-3">
-                          <label className="text-[10px] text-slate-400 block mb-1">Preço US$ (Col B)</label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={etf.cotacaoUsd}
-                            onChange={(e) => {
-                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
-                              nextEtfs[idx] = { ...nextEtfs[idx], cotacaoUsd: safeNum(e.target.value, 0) };
-                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                            }}
-                            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                          />
-                        </div>
-                        <div className="sm:col-span-2 text-right">
-                          <span className="text-[10px] text-slate-400 block">Em Reais</span>
-                          <span className="text-xs font-bold text-amber-300 tabular-nums">
-                            {formatBRL(safeNum(etf.cotacaoUsd) * safeNum(settings.usdBrl, 5.75))}
-                          </span>
-                        </div>
-                        <div className="sm:col-span-1 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextEtfs = (settings.etfsIntConfig || DEFAULT_ETFS_INT).filter((_, i) => i !== idx);
-                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                            }}
-                            className="p-2 rounded-lg hover:bg-slate-800 text-slate-500 hover:text-rose-400"
-                            title="Remover ETF"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Adicionar novo ETF */}
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <input
-                      type="text"
-                      list="sheet-etfs-list"
-                      value={newEtfTicker}
-                      onChange={(e) => setNewEtfTicker(e.target.value.toUpperCase())}
-                      placeholder="Adicionar outro ETF (ex.: QQQM)"
-                      className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const tk = newEtfTicker.trim().toUpperCase();
-                        if (!tk) return;
-                        const found = (sheetCatalog.etfs || []).find((e) => e.ticker === tk);
-                        const nextEtfs = [
-                          ...(settings.etfsIntConfig || DEFAULT_ETFS_INT),
-                          {
-                            id: generateId('etf'),
-                            ticker: tk,
-                            peso: 10,
-                            cotacaoUsd: found ? found.cotacaoUsd : 100,
-                            dy: found ? found.dy : 0
-                          }
-                        ];
-                        setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                        setNewEtfTicker('');
-                        showToast(
-                          found
-                            ? `${tk} adicionado com US$ ${found.cotacaoUsd.toFixed(2)} da Planilha 1!`
-                            : `${tk} adicionado! Informe a cotação em US$ ou sincronize a planilha.`,
-                          found ? 'success' : 'info'
-                        );
-                      }}
-                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 text-xs font-semibold flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Adicionar ETF
-                    </button>
-                  </div>
-
                   <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
                     <button
                       type="button"
@@ -7430,281 +7379,14 @@ function CarteiraDanilloInner() {
                     >
                       Salvar ETFs na Nuvem
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = { ...settings, etfsIntConfig: DEFAULT_ETFS_INT };
-                        setSettings(next);
-                        persistDoc('settings', next, 'ETFs restaurados para VOO 60% / SCHD 40%!');
-                      }}
-                      className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
-                    >
-                      Restaurar VOO 60% / SCHD 40%
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SUB-ABA 4: CONEXÃO PLANILHAS GOOGLE + IMPORTAR CSV */}
-              {valuationSubTab === 'importar' && (
-                <div className="space-y-5">
-                  <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-violet-300 flex items-center gap-2">
-                          <Link2 className="w-4 h-4" />
-                          Conexão Direta com suas 2 Planilhas Google
-                        </h3>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Para leitura automática no navegador, mantenha ambas em <strong>Compartilhar → Qualquer pessoa com o link → Leitor</strong>.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await persistDoc('settings', settings);
-                          await syncOnlyMyTrackedAssets(false, settings);
-                        }}
-                        disabled={syncingSheets}
-                        className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                        Salvar &amp; Atualizar Meus Ativos
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                      <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2.5">
-                        <div className="font-bold text-sky-300">Planilha 1 — FIIs &amp; ETFs</div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">ID ou URL</label>
-                          <input
-                            type="text"
-                            value={settings.sheet1Id || ''}
-                            onChange={(e) => setSettings((s) => ({ ...s, sheet1Id: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-mono text-white"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="text-[10px] text-slate-400 block mb-1">Aba FIIs (A=Ticker, D=Cot.)</label>
-                            <input
-                              type="text"
-                              value={settings.sheet1FiisTab || 'Aportes'}
-                              onChange={(e) => setSettings((s) => ({ ...s, sheet1FiisTab: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-slate-400 block mb-1">Aba ETFs (A=Ticker, B=US$)</label>
-                            <input
-                              type="text"
-                              value={settings.sheet1EtfsTab || 'ETFs'}
-                              onChange={(e) => setSettings((s) => ({ ...s, sheet1EtfsTab: e.target.value }))}
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                            />
-                          </div>
-                        </div>
-                        {(sheetStatus.errors?.fiis || sheetStatus.errors?.etfs) && (
-                          <p className="text-[10px] text-rose-300">
-                            {sheetStatus.errors?.fiis || ''} {sheetStatus.errors?.etfs || ''}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2.5">
-                        <div className="font-bold text-emerald-300">Planilha 2 — Ações</div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">ID ou URL</label>
-                          <input
-                            type="text"
-                            value={settings.sheet2Id || ''}
-                            onChange={(e) => setSettings((s) => ({ ...s, sheet2Id: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-mono text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">
-                            Aba Ações (A=Ticker, B=Cot., C=Lucro, D=Papéis, F=Payout)
-                          </label>
-                          <input
-                            type="text"
-                            value={settings.sheet2AcoesTab || '2026'}
-                            onChange={(e) => setSettings((s) => ({ ...s, sheet2AcoesTab: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                          />
-                        </div>
-                        {sheetStatus.errors?.acoes && (
-                          <p className="text-[10px] text-rose-300">{sheetStatus.errors.acoes}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Teste rápido de 1 ticker por aba (mostra exatamente o que a planilha devolve) */}
-                    <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-3">
-                      <div className="text-xs font-bold text-slate-200">Diagnóstico sob demanda (Testar 1 Ticker)</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {[
-                          { kind: 'acao', label: 'Ação (Planilha 2)', placeholder: 'BBSE3' },
-                          { kind: 'fii', label: 'FII (Aba Aportes)', placeholder: 'XPML11' },
-                          { kind: 'etf', label: 'ETF (Aba ETFs)', placeholder: 'VOO' }
-                        ].map((cfg) => (
-                          <div key={cfg.kind} className="flex gap-1.5">
-                            <input
-                              type="text"
-                              value={sheetTestInput[cfg.kind]}
-                              onChange={(e) =>
-                                setSheetTestInput((prev) => ({ ...prev, [cfg.kind]: e.target.value.toUpperCase() }))
-                              }
-                              placeholder={cfg.placeholder}
-                              title={cfg.label}
-                              className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-semibold"
-                            />
-                            <button
-                              type="button"
-                              disabled={syncingSheets}
-                              onClick={() => handleTestSheetTicker(cfg.kind)}
-                              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-violet-200 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
-                            >
-                              Testar {cfg.kind === 'acao' ? 'Ação' : cfg.kind === 'fii' ? 'FII' : 'ETF'}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      {sheetTestResult && (
-                        <div className="rounded-lg bg-slate-900/90 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 space-y-1 overflow-x-auto">
-                          {sheetTestResult.error ? (
-                            <div className="text-rose-300">Erro: {sheetTestResult.error}</div>
-                          ) : (
-                            <>
-                              <div className="text-emerald-300 font-semibold">
-                                Aba "{sheetTestResult.tab}" → {sheetTestResult.ticker}
-                              </div>
-                              {sheetTestResult.rawRow ? (
-                                <div>
-                                  Bruto (Col A→F):{' '}
-                                  {sheetTestResult.rawRow
-                                    .slice(0, 8)
-                                    .map((c, idx) => `[${String.fromCharCode(65 + idx)}] v=${String(c?.v ?? '')} f="${c?.f || ''}"`)
-                                    .join(' | ')}
-                                </div>
-                              ) : (
-                                <div className="text-amber-300">Nenhuma linha encontrada para esse ticker.</div>
-                              )}
-                              {sheetTestResult.parsed && (
-                                <div className="text-sky-300">
-                                  Lido: {JSON.stringify(sheetTestResult.parsed)}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 text-xs text-slate-300 px-1">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={csvValReplace}
-                        onChange={(e) => setCsvValReplace(e.target.checked)}
-                        className="rounded accent-emerald-500"
-                      />
-                      Substituir lista atual ao colar CSV manualmente (desmarque para apenas mesclar)
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                    <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                      <h3 className="text-sm font-bold text-emerald-300">Fallback CSV — Ações</h3>
-                      <p className="text-[11px] text-slate-400">
-                        <code className="text-emerald-200">TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT[,ROE,DY_EXIGIDO]</code>
-                      </p>
-                      <textarea
-                        rows={6}
-                        value={csvValStocks}
-                        onChange={(e) => setCsvValStocks(e.target.value)}
-                        placeholder={'BBAS3,Bancos,26.80,37000,5730,0.40,0.20,6.0\nBBSE3,Seguros,35.50,8200,1940,0.85'}
-                        className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleImportValuationStocksCsv}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                      >
-                        Importar Ações
-                      </button>
-                    </div>
-
-                    <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                      <h3 className="text-sm font-bold text-sky-300">Fallback CSV — FIIs</h3>
-                      <p className="text-[11px] text-slate-400">
-                        <code className="text-sky-200">TICKER,SEGMENTO,COTACAO,ULT_DIV[,DY_ALVO,PVP]</code>
-                      </p>
-                      <textarea
-                        rows={6}
-                        value={csvValFiis}
-                        onChange={(e) => setCsvValFiis(e.target.value)}
-                        placeholder={'XPML11,Shopping,104.50,0.92,9.0,0.93\nMXRF11,Papel,9.75,0.10'}
-                        className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleImportValuationFiisCsv}
-                        className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
-                      >
-                        Importar FIIs
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* ABA 4: COMPRAS & ORDENS                                        */}
-          {/* ============================================================== */}
-          {activeTab === 'transacoes' && (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-              <form
-                onSubmit={handleSaveTransaction}
-                className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
-              >
-                <h3 className="text-sm font-bold text-white">
-                  {editingTxId ? 'Editar Ordem' : 'Registrar Compra / Venda'}
-                </h3>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <select
-                    value={txForm.tipo}
-                    onChange={(e) => setTxForm((f) => ({ ...f, tipo: e.target.value }))}
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    <option value="COMPRA">COMPRA</option>
-                    <option value="VENDA">VENDA</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={txForm.data}
-                    onChange={(e) => setTxForm((f) => ({ ...f, data: e.target.value }))}
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={txForm.ticker}
-                    onChange={(e) => setTxForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-                    placeholder="Ticker (ex.: PETR4)"
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
-                  <select
-                    value={txForm.classe}
-                    onChange={(e) => setTxForm((f) => ({ ...f, classe: e.target.value }))}
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                  >
-                    {ASSET_CLASSES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+{
+                                const val = e.target.value.toUpperCase();
+                                const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                                nextEtfs[idx] = { ...nextEtfs[idx], ticker: val };
+                                setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                                if (sheetCatalog.etfs.some((x) => x.ticker === val)) {
+                                  applyEtfPriceFromSheet(idx, val, false);
+                                }
                   <input
                     type="text"
                     value={txForm.corretora}
@@ -7712,236 +7394,16 @@ function CarteiraDanilloInner() {
                     placeholder="Corretora"
                     className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                   />
-                  <input
-                    type="text"
-                    inputMode="decimal"
                   <DecimalInput
                     emitString
                     required
                     value={txForm.qtd}
                     onValueChange={(val) => setTxForm((f) => ({ ...f, qtd: val }))}
-                    placeholder="Qtd (ex.: 100 ou 0,25)"
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                  />
-                  <DecimalInput
-                    emitString
-                    required
-                    value={txForm.preco}
-                    onValueChange={(val) => setTxForm((f) => ({ ...f, preco: val }))}
-                    placeholder="Preço unitário"
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                  />
-                  <DecimalInput
-                    emitString
-                    value={txForm.taxas}
-                    onValueChange={(val) => setTxForm((f) => ({ ...f, taxas: val }))}
-                    placeholder="Taxas (R$)"
-                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={txForm.obs}
-                  onChange={(e) => setTxForm((f) => ({ ...f, obs: e.target.value }))}
-                  placeholder="Observação (opcional)"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                />
-                {!editingTxId && (
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
-                    <input
-                      type="checkbox"
-                      checked={txApplyPosition}
-                      onChange={(e) => setTxApplyPosition(e.target.checked)}
-                      className="rounded accent-emerald-500"
-                    />
-                    Atualizar posição e preço médio no Dashboard
-                  </label>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                >
-                  {editingTxId ? 'Atualizar Ordem' : 'Registrar Ordem'}
-                </button>
-              </form>
-
-              <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-white">Histórico de Ordens</h3>
-                  <div className="flex gap-1.5">
-                    {['TODAS', 'COMPRA', 'VENDA'].map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setTxFilter(t)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                          txFilter === t
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                            : 'bg-slate-900 text-slate-400 border border-slate-800'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs min-w-[650px]">
-                    <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
-                      <tr>
-                        <th className="px-4 py-3">Data</th>
-                        <th className="px-4 py-3">Tipo</th>
-                        <th className="px-4 py-3">Ativo</th>
-                        <th className="px-4 py-3 text-right">Qtd</th>
-                        <th className="px-4 py-3 text-right">Preço</th>
-                        <th className="px-4 py-3 text-right">Total</th>
-                        <th className="px-4 py-3 text-right">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {transactions.filter((t) => txFilter === 'TODAS' || t.tipo === txFilter).length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                            Nenhuma ordem registrada ainda.
-                          </td>
-                        </tr>
-                      ) : (
-                        transactions
-                          .filter((t) => txFilter === 'TODAS' || t.tipo === txFilter)
-                          .map((t) => {
-                            const total = safeNum(t.qtd) * safeNum(t.preco) + safeNum(t.taxas);
-                            return (
-                              <tr key={t.id} className="hover:bg-slate-800/30">
-                                <td className="px-4 py-3 text-slate-400 tabular-nums">{formatDateBR(t.data)}</td>
-                                <td className="px-4 py-3">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                      t.tipo === 'COMPRA'
-                                        ? 'bg-emerald-500/15 text-emerald-300'
-                                        : 'bg-rose-500/15 text-rose-300'
-                                    }`}
-                                  >
-                                    {t.tipo}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-white">{t.ticker}</div>
-                                  <div className="text-[10px] text-slate-400">{t.classe} • {t.corretora}</div>
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-200">{t.qtd}</td>
-                                <td className="px-4 py-3 text-right tabular-nums text-slate-300">{formatBRL(t.preco, maskValues)}</td>
-                                <td className="px-4 py-3 text-right tabular-nums font-semibold text-white">{formatBRL(total, maskValues)}</td>
-                                <td className="px-4 py-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = transactions.filter((x) => x.id !== t.id);
-                                      setTransactions(next);
-                                      persistDoc('transactions', { items: next }, 'Ordem removida.');
-                                    }}
-                                    className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* ABA 5: PROVENTOS & IR                                          */}
-          {/* ============================================================== */}
-          {activeTab === 'proventos' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <KpiCard
-                  title={`Proventos Recebidos (${divYearFilter})`}
-                  value={formatBRL(divSummary.recebidos, maskValues)}
-                  subtitle="Dividendos, JCP e rendimentos creditados"
-                  icon={CheckCircle2}
-                  valueClass="text-emerald-400"
-                  accentClass="text-emerald-400"
-                />
-                <KpiCard
-                  title={`Proventos Projetados (${divYearFilter})`}
-                  value={formatBRL(divSummary.projetados, maskValues)}
-                  subtitle="Provisionados aguardando data-com/pagamento"
-                  icon={Clock}
-                  valueClass="text-sky-300"
-                  accentClass="text-sky-400"
-                  glowClass="from-sky-500/15"
-                />
-                <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Isenção IR Ações ({formatMonthLabel(currentMonthKey)})
-                    </span>
-                    <ShieldCheck className={`w-4 h-4 ${irSalesSummary.ultrapassou ? 'text-rose-400' : 'text-emerald-400'}`} />
-                  </div>
-                  <div className={`text-xl font-bold tabular-nums ${irSalesSummary.ultrapassou ? 'text-rose-400' : 'text-white'}`}>
-                    {formatBRL(irSalesSummary.vendasAcoesMes, maskValues)}{' '}
-                    <span className="text-xs font-normal text-slate-500">/ R$ 20.000</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        irSalesSummary.ultrapassou
-                          ? 'bg-rose-500'
-                          : irSalesSummary.pct >= 80
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-500'
-                      }`}
-                      style={{ width: `${irSalesSummary.pct}%` }}
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    {irSalesSummary.ultrapassou
-                      ? 'Limite mensal ultrapassado: apurar DARF sobre eventual lucro.'
-                      : `Folga restante de ${formatBRL(irSalesSummary.restante, maskValues)} em vendas de ações.`}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-                <form
-                  onSubmit={handleSaveDividend}
-                  className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
-                >
-                  <h3 className="text-sm font-bold text-white">
-                    {editingDivId ? 'Editar Provento' : 'Lançar Provento'}
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="date"
-                      value={divForm.data}
-                      onChange={(e) => setDivForm((f) => ({ ...f, data: e.target.value }))}
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={divForm.ticker}
-                      onChange={(e) => setDivForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-                      placeholder="Ticker"
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    />
-                    <select
-                      value={divForm.tipo}
-                      onChange={(e) => setDivForm((f) => ({ ...f, tipo: e.target.value }))}
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    >
-                      <option value="DIVIDENDO">DIVIDENDO</option>
-                      <option value="JCP">JCP</option>
-                      <option value="RENDIMENTO">RENDIMENTO (FII)</option>
-                      <option value="AMORTIZAÇÃO">AMORTIZAÇÃO</option>
-                    </select>
+{
+                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                              nextEtfs[idx] = { ...nextEtfs[idx], peso: safeNum(e.target.value, 0) };
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
                     <select
                       value={divForm.status}
                       onChange={(e) => setDivForm((f) => ({ ...f, status: e.target.value }))}
@@ -7950,452 +7412,16 @@ function CarteiraDanilloInner() {
                       <option value="RECEBIDO">RECEBIDO</option>
                       <option value="PROJETADO">PROJETADO</option>
                     </select>
-                    <input
                     <DecimalInput
                       emitString
                       required
                       value={divForm.valor}
                       onValueChange={(val) => setDivForm((f) => ({ ...f, valor: val }))}
-                      placeholder="Valor líquido (R$)"
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                    />
-                    <input
-                      type="text"
-                      value={divForm.corretora}
-                      onChange={(e) => setDivForm((f) => ({ ...f, corretora: e.target.value }))}
-                      placeholder="Corretora"
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-                  >
-                    {editingDivId ? 'Atualizar' : 'Salvar Provento'}
-                  </button>
-                </form>
-
-                <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-white">Calendário Mensal (Recebidos vs Projetados)</h3>
-                    <select
-                      value={divYearFilter}
-                      onChange={(e) => setDivYearFilter(e.target.value)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                    >
-                      {divYearsList.map((y) => (
-                        <option key={y} value={y}>{y}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <ResponsiveContainer width="100%" height={240}>
-                    <BarChart data={divSummary.monthly}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                      <XAxis dataKey="label" stroke="#64748b" tick={{ fontSize: 10 }} />
-                      <YAxis stroke="#64748b" tick={{ fontSize: 11 }} width={56} />
-                      <Tooltip content={<CustomChartTooltip maskValues={maskValues} />} />
-                      <Bar dataKey="Recebido" stackId="a" fill="#10b981" />
-                      <Bar dataKey="Projetado" stackId="a" fill="#38bdf8" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-
-                  {divSummary.items.length > 0 && (
-                    <div className="max-h-[220px] overflow-y-auto border-t border-slate-800 pt-3 space-y-1.5">
-                      {divSummary.items.map((d) => (
-                        <div
-                          key={d.id}
-                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800/70 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-slate-500 tabular-nums">{formatDateBR(d.data)}</span>
-                            <span className="font-bold text-white">{d.ticker}</span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{d.tipo}</span>
-                            <span className={`text-[10px] font-semibold ${d.status === 'PROJETADO' ? 'text-sky-400' : 'text-emerald-400'}`}>
-                              {d.status}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-emerald-300 tabular-nums">{formatBRL(d.valor, maskValues)}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = dividends.filter((x) => x.id !== d.id);
-                                setDividends(next);
-                                persistDoc('dividends', { items: next }, 'Provento removido.');
-                              }}
-                              className="text-slate-500 hover:text-rose-400"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* ABA 6: CSV & BACKUP                                            */}
-          {/* ============================================================== */}
-          {activeTab === 'csv' && (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-              <div className="xl:col-span-7 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-4">
-                <div>
-                  <h3 className="text-sm font-bold text-white">Importar Carteira via CSV</h3>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Formato: <code className="text-emerald-300">TICKER,CLASSE,CORRETORA,QTD,PM,ATUAL,DY,TETO</code> (aceita vírgula, ponto e vírgula ou TAB).
-                  </p>
-                </div>
-                <textarea
-                  rows={8}
-                  value={csvText}
-                  onChange={(e) => setCsvText(e.target.value)}
-                  placeholder={'PETR4,AÇÃO,XP,100,34.50,38.20,11.4,40.00\nHGLG11,FII,NuInvest,10,158.00,154.50,8.6,162.00'}
-                  className="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex gap-3 text-xs text-slate-300">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="csvMode"
-                        checked={csvMode === 'merge'}
-                        onChange={() => setCsvMode('merge')}
-                        className="accent-emerald-500"
-                      />
-                      Mesclar / Atualizar
-                    </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="csvMode"
-                        checked={csvMode === 'replace'}
-                        onChange={() => setCsvMode('replace')}
-                        className="accent-rose-500"
-                      />
-                      Substituir carteira
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleImportCsv}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 transition"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Importar CSV
-                  </button>
-                </div>
-              </div>
-
-              <div className="xl:col-span-5 space-y-4">
-                <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-white">Backup &amp; Portabilidade</h3>
-                  <p className="text-xs text-slate-400">
-                    Baixe uma cópia de segurança completa (ativos, ordens, proventos, títulos, valuation e marcos).
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleExportJson}
-                      className="py-2.5 px-4 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold flex items-center justify-center gap-2 transition"
-                    >
-                      <Download className="w-4 h-4" />
-                      Exportar JSON
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExportCsv}
-                      className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      Exportar CSV
-                    </button>
-                  </div>
-                  <input
-                    ref={jsonInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={handleImportJsonFile}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => jsonInputRef.current?.click()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2 transition"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Restaurar Backup JSON
-                  </button>
-                </div>
-
-                <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-white">Ponte Oficial B3 (/api/b3-sync)</h3>
-                  <p className="text-xs text-slate-400">
-                    Testa a função serverless opcional caso você configure <code className="text-slate-200">B3_API_BASE_URL</code> e <code className="text-slate-200">B3_API_TOKEN</code> na Vercel.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleSyncB3}
-                    disabled={syncingB3}
-                    className="w-full py-2.5 px-4 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-xs font-semibold flex items-center justify-center gap-2 transition"
-                  >
-                    <RefreshCw className={`w-4 h-4 ${syncingB3 ? 'animate-spin' : ''}`} />
-                    Testar Sincronização B3
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* ABA 7: DÓLAR & CONFIG                                          */}
-          {/* ============================================================== */}
-          {activeTab === 'config' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                {/* Conta Google & Status Firebase */}
-                <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-white">Conta Google &amp; Sincronização</h3>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Banco em nuvem:{' '}
-                        <span
-                          className={
-                            cloudStatus === 'connected'
-                              ? 'text-emerald-400 font-semibold'
-                              : cloudStatus === 'error'
-                              ? 'text-rose-400 font-semibold'
-                              : 'text-amber-300 font-semibold'
-                          }
-                        >
-                          {cloudStatus === 'connected'
-                            ? 'Conectado (salva entre deploys)'
-                            : cloudStatus === 'syncing'
-                            ? 'Sincronizando...'
-                            : cloudStatus === 'error'
-                            ? 'Erro de permissão'
-                            : 'Aguardando'}
-                        </span>
-                      </p>
-                      <p className="text-xs text-slate-300 mt-1">
-                        Logado como: <strong>{user.email || user.uid}</strong>
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleGoogleLogout}
-                      className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Sair e zerar dados
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={fetchUsdBrl}
-                      disabled={fetchingUsd}
-                      className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-2 transition"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${fetchingUsd ? 'animate-spin' : ''}`} />
-                      Puxar USD/BRL ao vivo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={fetchIpca12m}
-                      disabled={fetchingIpca}
-                      className="px-4 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold flex items-center gap-2 transition"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${fetchingIpca ? 'animate-spin' : ''}`} />
-                      Puxar IPCA 12m ao vivo
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-                    <div>
-                      <label className="text-[10px] uppercase text-slate-400 block mb-1">USD/BRL</label>
-                      <DecimalInput
-                        allowEmpty={false}
-                        min={0.1}
-                        maxDecimals={4}
-                        value={settings.usdBrl}
-                        onValueChange={(val) => setSettings((s) => ({ ...s, usdBrl: val }))}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase text-slate-400 block mb-1">IPCA 12m (%)</label>
-                      <DecimalInput
-                        allowEmpty={false}
-                        maxDecimals={2}
-                        value={settings.ipca12m}
-                        onValueChange={(val) => setSettings((s) => ({ ...s, ipca12m: val }))}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase text-slate-400 block mb-1">CDI a.a. (%)</label>
-                      <DecimalInput
-                        allowEmpty={false}
-                        maxDecimals={2}
-                        value={settings.cdiAnual}
-                        onValueChange={(val) => setSettings((s) => ({ ...s, cdiAnual: val }))}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase text-slate-400 block mb-1">IBOV 12m (%)</label>
-                      <DecimalInput
-                        allowEmpty={false}
-                        maxDecimals={2}
-                        value={settings.ibov12m}
-                        onValueChange={(val) => setSettings((s) => ({ ...s, ibov12m: val }))}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer pt-1">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.autoSnapshotOnOpen)}
-                      onChange={(e) =>
-                        setSettings((s) => ({ ...s, autoSnapshotOnOpen: e.target.checked }))
-                      }
-                      className="rounded accent-emerald-500"
-                    />
-                    Auto-registrar marco 1x ao dia quando eu abrir o app (sem precisar de Cron)
-                  </label>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                    <button
-                      type="button"
-                      onClick={handleSaveSettings}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                      Salvar Configurações
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetPortfolio}
-                      className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold transition"
-                    >
-                      Zerar Carteira
-                    </button>
-                  </div>
-                </div>
-
-                {/* Metas de Alocação (%) */}
-                <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-bold text-white">Metas de Alocação por Classe (%)</h3>
-                      <p className="text-xs text-slate-400">Usado no Rebalanceamento &amp; Novos Aportes</p>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-xs font-bold border tabular-nums ${
-                        Math.abs(targetSumPct - 100) < 0.05
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                      }`}
-                    >
-                      Soma: {targetSumPct}%
-                    </span>
-                  </div>
-
-                  {/* Detalhamento das classes > 0% */}
-                  <div className="text-[11px] bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2 text-slate-300 tabular-nums">
-                    {targetBreakdown.entries.length > 0
-                      ? targetBreakdown.entries.map((e) => `${e.label} ${e.val}%`).join(' + ')
-                      : 'Nenhuma meta definida'}
-                    {Math.abs(targetSumPct - 100) >= 0.05 && (
-                      <span className="text-amber-300 font-semibold ml-2">
-                        ({targetSumPct > 100 ? `+${(targetSumPct - 100).toFixed(0)}% acima` : `${(100 - targetSumPct).toFixed(0)}% faltando`})
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {ASSET_CLASSES.map((classe) => (
-                      <div key={classe}>
-                        <label className="text-[10px] font-semibold uppercase text-slate-400 block mb-1 truncate">
-                          {CLASS_LABELS[classe] || classe}
-                        </label>
-                        <DecimalInput
-                          allowEmpty={false}
-                          min={0}
-                          max={100}
-                          maxDecimals={2}
-                          value={settings.targets?.[classe] ?? 0}
-                          onValueChange={(val) => {
-                            setSettings((s) => ({
-                              ...s,
-                              targets: { ...(s.targets || DEFAULT_TARGETS), [classe]: val }
-                            }));
-                          }}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSaveSettings}
-                      className="px-4 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition"
-                    >
-                      Salvar Metas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleApplyStrategyTargets}
-                      className="px-4 py-2 rounded-xl bg-sky-600/15 hover:bg-sky-600/25 border border-sky-500/40 text-sky-300 text-xs font-semibold transition"
-                    >
-                      Aplicar 25 / 25 / 15 / 35
-                    </button>
-                    {Math.abs(targetSumPct - 100) >= 0.05 && (
-                      <button
-                        type="button"
-                        onClick={handleNormalizeTargets}
-                        className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold transition"
-                      >
-                        Normalizar p/ 100%
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Gerenciar Marcos Históricos (Snapshots) */}
-              <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-6 space-y-4">
-                <h3 className="text-base font-bold text-white">Marcos Históricos de Patrimônio (Snapshots)</h3>
-                <form onSubmit={handleAddManualSnapshot} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                  <div>
-                    <label className="text-[10px] uppercase text-slate-400 block mb-1">Data</label>
-                    <input
-                      type="date"
-                      value={manualSnapForm.date}
-                      onChange={(e) => setManualSnapForm((f) => ({ ...f, date: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase text-slate-400 block mb-1">Patrimônio (R$)</label>
-                    <DecimalInput
-                      emitString
-                      required
-                      value={manualSnapForm.total}
-                      onValueChange={(val) => setManualSnapForm((f) => ({ ...f, total: val }))}
-                      placeholder="1807,35 ou 1807.35"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                    />
-                  </div>
+{
+                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                              nextEtfs[idx] = { ...nextEtfs[idx], cotacaoUsd: safeNum(e.target.value, 0) };
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
                   <div>
                     <label className="text-[10px] uppercase text-slate-400 block mb-1">Investido (R$)</label>
                     <DecimalInput
@@ -8403,17 +7429,6 @@ function CarteiraDanilloInner() {
                       value={manualSnapForm.invested}
                       onValueChange={(val) => setManualSnapForm((f) => ({ ...f, invested: val }))}
                       placeholder="1829,88 ou 1829.88"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase text-slate-400 block mb-1">Investido (R$)</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={manualSnapForm.invested}
-                      onChange={(e) => setManualSnapForm((f) => ({ ...f, invested: e.target.value }))}
-                      placeholder="1829,88"
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                     />
                   </div>
