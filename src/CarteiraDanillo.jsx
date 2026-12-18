@@ -53,7 +53,6 @@ import {
   Target,
   Percent,
   Activity,
-  Copy,
   Menu,
   Cloud,
   CloudOff,
@@ -64,16 +63,17 @@ import {
   Globe,
   Building2,
   Check,
-  ClipboardCopy
+  ClipboardCopy,
+  Camera
 } from 'lucide-react';
 import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  ComposedChart,
   Line,
   BarChart,
   Bar,
+  ComposedChart,
   PieChart as RePieChart,
   Pie,
   Cell,
@@ -178,6 +178,7 @@ const LEGACY_KEYS = [
 const ASSET_CLASSES = ['AÇÃO', 'FII', 'ETF', 'BDR', 'STOCK', 'REIT', 'RENDA FIXA', 'CRIPTO'];
 const BROKER_SUGGESTIONS = ['XP', 'NuInvest', 'Inter', 'BTG', 'Rico', 'Clear', 'Avenue', 'Nomad', 'Binance'];
 const USD_CLASSES = new Set(['STOCK', 'REIT', 'CRIPTO']);
+const MONTH_NAMES_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 const CLASS_COLORS = {
   'AÇÃO': '#10b981',
@@ -317,7 +318,7 @@ const NAV_ITEMS = [
 ];
 
 // ============================================================================
-// 3. FUNÇÕES UTILITÁRIAS PURAS (FINANÇAS, DATAS, STORAGE & PARSERS)
+// 3. FUNÇÕES UTILITÁRIAS PURAS (FINANÇAS, DATAS, FORMATADORES, PARSERS)
 // ============================================================================
 
 function generateId(prefix = 'id') {
@@ -334,6 +335,195 @@ function generateId(prefix = 'id') {
 function safeNum(val, fallback = 0) {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Converte números no formato brasileiro ("1.234,56" ou "26,80") ou americano ("1,234.56" ou "26.80").
+ */
+function parseLocaleNumber(val, fallback = 0) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
+  if (val === null || val === undefined) return fallback;
+  let s = String(val).trim();
+  if (!s) return fallback;
+  s = s.replace(/[R$\s%]/gi, '').replace(/US/gi, '');
+  if (!s) return fallback;
+
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+  if (hasComma && hasDot) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    s = s.replace(',', '.');
+  }
+
+  const n = Number(s);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function formatBRL(val, mask = false) {
+  if (mask) return 'R$ •••••';
+  return safeNum(val, 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  });
+}
+
+function formatSignedBRL(val, mask = false) {
+  if (mask) return 'R$ •••••';
+  const n = safeNum(val, 0);
+  if (Math.abs(n) <= 0.005) return 'R$ 0,00';
+  const abs = Math.abs(n).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  });
+  return n > 0 ? `+${abs}` : `-${abs}`;
+}
+
+function formatUSD(val, mask = false) {
+  if (mask) return 'US$ ••••';
+  return `US$ ${safeNum(val, 0).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function formatPct(val, showSign = true) {
+  const n = safeNum(val, 0);
+  if (Math.abs(n) <= 0.005) return '0,00%';
+  const abs = Math.abs(n).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  if (!showSign) return `${n < 0 ? '-' : ''}${abs}%`;
+  return n > 0 ? `+${abs}%` : `-${abs}%`;
+}
+
+/**
+ * Retorna a data de hoje no fuso local (YYYY-MM-DD), evitando o bug de -1 dia no Brasil.
+ */
+function getTodayISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalDate(dateStr) {
+  if (!dateStr) return new Date();
+  const match = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const parsed = new Date(dateStr);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+function getMonthKey(dateStr) {
+  const d = parseLocalDate(dateStr);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatDateBR(dateStr) {
+  if (!dateStr) return '—';
+  return parseLocalDate(dateStr).toLocaleDateString('pt-BR');
+}
+
+function formatMonthLabel(monthKey) {
+  if (!monthKey) return '';
+  const [y, m] = String(monthKey).split('-');
+  const idx = Math.max(0, Math.min(11, Number(m) - 1));
+  return y ? `${MONTH_NAMES_PT[idx]}/${String(y).slice(2)}` : MONTH_NAMES_PT[idx];
+}
+
+/**
+ * Conta dias úteis (seg–sex) descontando feriados nacionais fixos.
+ */
+function countBusinessDays(startStr, endStr) {
+  const start = parseLocalDate(startStr);
+  const end = parseLocalDate(endStr);
+  if (end <= start) return 0;
+  let count = 0;
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  cur.setDate(cur.getDate() + 1);
+  let iter = 0;
+  while (cur <= end && iter < 20000) {
+    const dow = cur.getDay();
+    if (dow !== 0 && dow !== 6) {
+      const mmdd = `${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+      if (!FIXED_BR_HOLIDAYS.has(mmdd)) count += 1;
+    }
+    cur.setDate(cur.getDate() + 1);
+    iter += 1;
+  }
+  return count;
+}
+
+/**
+ * Calcula valor bruto, IR regressivo (isento para LCI/LCA) e valor líquido de títulos de Renda Fixa.
+ */
+function computeBondMetrics(bond, settings) {
+  const principal = Math.max(0, safeNum(bond.valorAplicado, 0));
+  const taxa = safeNum(bond.taxa, 0);
+  const tipo = String(bond.tipo || 'IPCA+').toUpperCase();
+  const today = getTodayISO();
+  const startDate = bond.dataAplicacao || today;
+  const start = parseLocalDate(startDate);
+  const now = parseLocalDate(today);
+  const diasCorridos = Math.max(0, Math.floor((now - start) / 86400000));
+  const diasUteis = countBusinessDays(startDate, today);
+
+  const ipca = safeNum(settings?.ipca12m, 4.5) / 100;
+  const selic = safeNum(settings?.selicAnual, 12.25) / 100;
+  const cdi = safeNum(settings?.cdiAnual, 12.15) / 100;
+
+  let taxaEfetivaAnual = 0;
+  if (tipo === 'IPCA+') {
+    taxaEfetivaAnual = (1 + ipca) * (1 + taxa / 100) - 1;
+  } else if (tipo === 'SELIC') {
+    taxaEfetivaAnual = (1 + selic) * (1 + taxa / 100) - 1;
+  } else if (tipo === 'CDI' || tipo === 'LCI/LCA') {
+    // Se taxa > 20, trata como % do CDI (ex.: 100 = 100% do CDI); senão taxa fixa a.a.
+    taxaEfetivaAnual = taxa > 20 ? cdi * (taxa / 100) : taxa / 100;
+  } else {
+    taxaEfetivaAnual = taxa / 100;
+  }
+
+  const fator = Math.pow(1 + Math.max(-0.5, taxaEfetivaAnual), diasUteis / 252);
+  const valorBruto = principal * fator;
+  const rendimentoBruto = Math.max(0, valorBruto - principal);
+
+  const isentoIR = tipo === 'LCI/LCA' || tipo === 'LCI' || tipo === 'LCA' || Boolean(bond.isentoIR);
+  let aliquotaIR = 0;
+  if (!isentoIR) {
+    if (diasCorridos <= 180) aliquotaIR = 0.225;
+    else if (diasCorridos <= 360) aliquotaIR = 0.2;
+    else if (diasCorridos <= 720) aliquotaIR = 0.175;
+    else aliquotaIR = 0.15;
+  }
+
+  const valorIR = rendimentoBruto * aliquotaIR;
+  const valorLiquido = valorBruto - valorIR;
+  const rendimentoLiquido = valorLiquido - principal;
+  const rentabLiquidaPct = principal > 0 ? (rendimentoLiquido / principal) * 100 : 0;
+
+  return {
+    diasCorridos,
+    diasUteis,
+    taxaEfetivaPct: taxaEfetivaAnual * 100,
+    valorBruto,
+    rendimentoBruto,
+    isentoIR,
+    aliquotaIRPct: aliquotaIR * 100,
+    valorIR,
+    valorLiquido,
+    rendimentoLiquido,
+    rentabLiquidaPct
+  };
 }
 
 /**
@@ -545,9 +735,10 @@ function parseCsvValuationFiis(text) {
  */
 function normalizeSettings(raw) {
   if (!raw || typeof raw !== 'object') return INITIAL_SETTINGS;
-  const etfsRaw = Array.isArray(raw.etfsIntConfig) && raw.etfsIntConfig.length > 0
-    ? raw.etfsIntConfig
-    : DEFAULT_ETFS_INT;
+  const etfsRaw =
+    Array.isArray(raw.etfsIntConfig) && raw.etfsIntConfig.length > 0
+      ? raw.etfsIntConfig
+      : DEFAULT_ETFS_INT;
   return {
     ...INITIAL_SETTINGS,
     ...raw,
@@ -589,7 +780,6 @@ function wipeAllLocalPortfolioStorage(uid) {
       buckets.forEach((b) => window.localStorage.removeItem(getUserStorageKey(uid, b)));
     }
     LEGACY_KEYS.forEach((k) => window.localStorage.removeItem(k));
-    // Remove também quaisquer sobras com o prefixo
     const toRemove = [];
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const k = window.localStorage.key(i);
@@ -612,8 +802,7 @@ function parseCsvAssets(text) {
 
   const parsed = [];
   for (const line of lines) {
-    // Pula cabeçalho se houver
-    if (/^ticker[\s,;]/i.test(line)) continue;
+    if (/^ticker[\s,;\t]/i.test(line)) continue;
     const sep = line.includes(';') ? ';' : line.includes('\t') ? '\t' : ',';
     const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
     if (cols.length < 4) continue;
@@ -661,8 +850,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
-    return response;
+    return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -728,7 +916,7 @@ function ToastBanner({ toast, onClose }) {
       : Info;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 max-w-sm animate-fade-in">
+    <div className="fixed bottom-5 right-5 z-50 max-w-sm">
       <div
         className={`flex items-start gap-3 px-4 py-3 rounded-xl border backdrop-blur-md shadow-2xl ${styles[toast.type] || styles.info}`}
       >
@@ -792,10 +980,20 @@ function ConfirmModal({ state, onCancel }) {
   );
 }
 
-function KpiCard({ title, value, subtitle, icon: Icon, valueClass = 'text-white', accentClass = 'text-emerald-400', glowClass = 'from-emerald-500/10' }) {
+function KpiCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  valueClass = 'text-white',
+  accentClass = 'text-emerald-400',
+  glowClass = 'from-emerald-500/10'
+}) {
   return (
-    <div className={`relative overflow-hidden bg-[#0e1525] border border-slate-800/80 hover:border-slate-700/90 rounded-2xl p-5 transition-all duration-200 group`}>
-      <div className={`pointer-events-none absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gradient-to-br ${glowClass} to-transparent blur-2xl opacity-60 group-hover:opacity-100 transition-opacity`} />
+    <div className="relative overflow-hidden bg-[#0e1525] border border-slate-800/80 hover:border-slate-700/90 rounded-2xl p-5 transition-all duration-200 group">
+      <div
+        className={`pointer-events-none absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gradient-to-br ${glowClass} to-transparent blur-2xl opacity-60 group-hover:opacity-100 transition-opacity`}
+      />
       <div className="relative flex items-start justify-between gap-3">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           {title}
@@ -1063,7 +1261,7 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
               required
               value={form.ticker}
               onChange={(e) => setForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-              placeholder="Ex.: PETR4, HGLG11, AAPL"
+              placeholder="Ex.: PETR4, HGLG11, VOO"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1639,7 +1837,6 @@ function CarteiraDanilloInner() {
     setFetchingUsd(true);
     try {
       let rate = NaN;
-      // Fonte 1: ExchangeRate-API pública
       try {
         const res = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
         if (res.ok) {
@@ -1649,7 +1846,6 @@ function CarteiraDanilloInner() {
       } catch (e) {
         // tenta fonte 2
       }
-      // Fonte 2: AwesomeAPI
       if (!Number.isFinite(rate) || rate <= 0) {
         const res2 = await fetchWithTimeout('https://economia.awesomeapi.com.br/json/last/USD-BRL', { cache: 'no-store' });
         if (res2.ok) {
@@ -1742,6 +1938,16 @@ function CarteiraDanilloInner() {
     }));
   }, [bonds, settings]);
 
+  const totalBondsAllLiquid = useMemo(
+    () => bondRows.reduce((acc, b) => acc + b.metrics.valorLiquido, 0),
+    [bondRows]
+  );
+
+  const totalBondsAllCost = useMemo(
+    () => bondRows.reduce((acc, b) => acc + safeNum(b.valorAplicado, 0), 0),
+    [bondRows]
+  );
+
   const totalBondsLiquid = useMemo(
     () =>
       bondRows
@@ -1758,7 +1964,7 @@ function CarteiraDanilloInner() {
     [bondRows, selectedBroker]
   );
 
-  const enrichedAssets = useMemo(() => {
+  const enrichedAssetsBase = useMemo(() => {
     const rate = safeNum(settings.usdBrl, 5.75);
     return assets.map((a) => {
       const isUsd = a.moeda === 'USD';
@@ -1777,6 +1983,245 @@ function CarteiraDanilloInner() {
       const margemTetoPct = teto > 0 && atual > 0 ? ((teto - atual) / atual) * 100 : null;
       return {
         ...a,
+        isUsd,
+        custoBRL,
+        valorBRL,
+        lucroBRL,
+        rentabPct,
+        rendaAnualBRL,
+        teto,
+        statusTeto,
+        margemTetoPct
+      };
+    });
+  }, [assets, settings.usdBrl]);
+
+  // Totais globais (toda a carteira, sem filtro de corretora/classe)
+  const portfolioAllTotals = useMemo(() => {
+    const assetsTotal = enrichedAssetsBase.reduce((s, a) => s + a.valorBRL, 0);
+    const assetsCost = enrichedAssetsBase.reduce((s, a) => s + a.custoBRL, 0);
+    const rendaAnual = enrichedAssetsBase.reduce((s, a) => s + a.rendaAnualBRL, 0);
+    const total = assetsTotal + totalBondsAllLiquid;
+    const cost = assetsCost + totalBondsAllCost;
+    const lucro = total - cost;
+    const rentabPct = cost > 0 ? (lucro / cost) * 100 : 0;
+    return {
+      total,
+      cost,
+      lucro,
+      rentabPct,
+      rendaAnual,
+      assetsTotal,
+      assetsCost,
+      bondsTotal: totalBondsAllLiquid,
+      bondsCost: totalBondsAllCost
+    };
+  }, [enrichedAssetsBase, totalBondsAllLiquid, totalBondsAllCost]);
+
+  // Ativos enriquecidos com peso relativo ao patrimônio total
+  const enrichedAssets = useMemo(() => {
+    const totalBase = portfolioAllTotals.total > 0 ? portfolioAllTotals.total : 1;
+    return enrichedAssetsBase.map((a) => ({
+      ...a,
+      pesoPct: (a.valorBRL / totalBase) * 100
+    }));
+  }, [enrichedAssetsBase, portfolioAllTotals.total]);
+
+  // Resumo considerando filtros ativos (Corretora & Classe)
+  const scopeSummary = useMemo(() => {
+    const scopedAssets = enrichedAssets.filter(
+      (a) =>
+        (selectedBroker === 'TODAS' || a.corretora === selectedBroker) &&
+        (selectedClass === 'TODAS' || a.classe === selectedClass)
+    );
+    const includeBonds = selectedClass === 'TODAS' || selectedClass === 'RENDA FIXA';
+    const assetsVal = scopedAssets.reduce((s, a) => s + a.valorBRL, 0);
+    const assetsCost = scopedAssets.reduce((s, a) => s + a.custoBRL, 0);
+    const rendaAnual = scopedAssets.reduce((s, a) => s + a.rendaAnualBRL, 0);
+    const patrimonio = assetsVal + (includeBonds ? totalBondsLiquid : 0);
+    const investido = assetsCost + (includeBonds ? totalBondsCost : 0);
+    const lucro = patrimonio - investido;
+    const rentabPct = investido > 0 ? (lucro / investido) * 100 : 0;
+    const dyCarteira = assetsVal > 0 ? (rendaAnual / assetsVal) * 100 : 0;
+    const abaixoDoTetoCount = scopedAssets.filter((a) => a.statusTeto === 'COMPRA').length;
+    const bondsCount = includeBonds
+      ? bondRows.filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker).length
+      : 0;
+
+    return {
+      patrimonio,
+      investido,
+      lucro,
+      rentabPct,
+      ativosCount: scopedAssets.length + bondsCount,
+      rendaAnual,
+      rendaMensal: rendaAnual / 12,
+      dyCarteira,
+      abaixoDoTetoCount,
+      exposicaoUsdBRL: scopedAssets.filter((a) => a.moeda === 'USD').reduce((s, a) => s + a.valorBRL, 0)
+    };
+  }, [enrichedAssets, selectedBroker, selectedClass, totalBondsLiquid, totalBondsCost, bondRows]);
+
+  // Tabela filtrada e ordenada
+  const filteredAssets = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = enrichedAssets.filter((a) => {
+      if (selectedBroker !== 'TODAS' && a.corretora !== selectedBroker) return false;
+      if (selectedClass !== 'TODAS' && a.classe !== selectedClass) return false;
+      if (q) {
+        const hay = `${a.ticker} ${a.classe} ${a.corretora} ${a.setor || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const { key, dir } = sortConfig;
+    const mult = dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      if (typeof av === 'string' || typeof bv === 'string') {
+        return String(av || '').localeCompare(String(bv || '')) * mult;
+      }
+      return (safeNum(av, 0) - safeNum(bv, 0)) * mult;
+    });
+  }, [enrichedAssets, selectedBroker, selectedClass, searchTerm, sortConfig]);
+
+  // Dados do Gráfico de Evolução Patrimonial + CDI / IPCA / IBOV
+  const evolutionSeries = useMemo(() => {
+    const sorted = [...portfolioSnapshots].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const today = getTodayISO();
+    const hasToday = sorted.some((s) => s.date === today);
+    const livePoint =
+      portfolioAllTotals.total > 0 && !hasToday
+        ? [{ date: today, total: Number(portfolioAllTotals.total.toFixed(2)), invested: Number(portfolioAllTotals.cost.toFixed(2)), live: true }]
+        : [];
+    let combined = [...sorted, ...livePoint];
+
+    if (chartRange !== 'TUDO' && combined.length > 0) {
+      const days = chartRange === '7D' ? 7 : chartRange === '30D' ? 30 : 90;
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - days);
+      const cutIso = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, '0')}-${String(cutoffDate.getDate()).padStart(2, '0')}`;
+      const sliced = combined.filter((s) => s.date >= cutIso);
+      if (sliced.length >= 1) combined = sliced;
+    }
+
+    if (combined.length === 0) return [];
+
+    const first = combined[0];
+    const startDt = parseLocalDate(first.date);
+    const baseVal = safeNum(first.total, 0);
+    const cdiRate = safeNum(settings.cdiAnual, 12.15) / 100;
+    const ipcaRate = safeNum(settings.ipca12m, 4.5) / 100;
+    const ibovRate = safeNum(settings.ibov12m, 8.5) / 100;
+
+    return combined.map((s) => {
+      const curDt = parseLocalDate(s.date);
+      const elapsedDays = Math.max(0, (curDt - startDt) / 86400000);
+      const yrs = elapsedDays / 365;
+      return {
+        date: s.date,
+        label: formatDateBR(s.date).slice(0, 5),
+        Patrimônio: Number(safeNum(s.total, 0).toFixed(2)),
+        Investido: Number(safeNum(s.invested, 0).toFixed(2)),
+        CDI: Number((baseVal * Math.pow(1 + cdiRate, yrs)).toFixed(2)),
+        IPCA: Number((baseVal * Math.pow(1 + ipcaRate, yrs)).toFixed(2)),
+        IBOV: Number((baseVal * Math.pow(1 + ibovRate, yrs)).toFixed(2))
+      };
+    });
+  }, [portfolioSnapshots, portfolioAllTotals.total, portfolioAllTotals.cost, chartRange, settings.cdiAnual, settings.ipca12m, settings.ibov12m]);
+
+  // Tendência entre os 2 últimos pontos do histórico (corrige o bug de R$ 0,00 = Crescendo)
+  const snapshotTrend = useMemo(() => {
+    if (evolutionSeries.length < 2) {
+      return { delta: 0, pct: 0, status: 'Estável' };
+    }
+    const prev = safeNum(evolutionSeries[evolutionSeries.length - 2].Patrimônio, 0);
+    const last = safeNum(evolutionSeries[evolutionSeries.length - 1].Patrimônio, 0);
+    const delta = last - prev;
+    const pct = prev > 0 ? (delta / prev) * 100 : 0;
+    if (Math.abs(delta) <= 0.005) {
+      return { delta: 0, pct: 0, status: 'Estável' };
+    }
+    return { delta, pct, status: delta > 0 ? 'Crescendo' : 'Caindo' };
+  }, [evolutionSeries]);
+
+  // Dados do Gráfico Donut de Alocação (Classe / Corretora / Moeda)
+  const allocData = useMemo(() => {
+    const map = new Map();
+    const scopedAssets = enrichedAssets.filter((a) => selectedBroker === 'TODAS' || a.corretora === selectedBroker);
+    const scopedBonds = bondRows.filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker);
+
+    if (allocView === 'classe') {
+      scopedAssets.forEach((a) => {
+        map.set(a.classe, (map.get(a.classe) || 0) + a.valorBRL);
+      });
+      if (scopedBonds.length > 0) {
+        const bondSum = scopedBonds.reduce((s, b) => s + b.metrics.valorLiquido, 0);
+        if (bondSum > 0) map.set('RENDA FIXA', (map.get('RENDA FIXA') || 0) + bondSum);
+      }
+      return Array.from(map.entries())
+        .filter(([, v]) => v > 0.01)
+        .map(([name, value]) => ({
+          name,
+          value: Number(value.toFixed(2)),
+          fill: CLASS_COLORS[name] || '#64748b'
+        }))
+        .sort((a, b) => b.value - a.value);
+    }
+
+    if (allocView === 'corretora') {
+      scopedAssets.forEach((a) => {
+        const k = a.corretora || 'Outras';
+        map.set(k, (map.get(k) || 0) + a.valorBRL);
+      });
+      scopedBonds.forEach((b) => {
+        const k = b.corretora || 'Outras';
+        map.set(k, (map.get(k) || 0) + b.metrics.valorLiquido);
+      });
+      return Array.from(map.entries())
+        .filter(([, v]) => v > 0.01)
+        .map(([name, value], idx) => ({
+          name,
+          value: Number(value.toFixed(2)),
+          fill: BROKER_COLORS[idx % BROKER_COLORS.length]
+        }))
+        .sort((a, b) => b.value - a.value);
+    }
+
+    // Moeda
+    scopedAssets.forEach((a) => {
+      const k = a.moeda === 'USD' ? 'Dólar (USD)' : 'Real (BRL)';
+      map.set(k, (map.get(k) || 0) + a.valorBRL);
+    });
+    const bondSum = scopedBonds.reduce((s, b) => s + b.metrics.valorLiquido, 0);
+    if (bondSum > 0) {
+      map.set('Real (BRL)', (map.get('Real (BRL)') || 0) + bondSum);
+    }
+    return Array.from(map.entries())
+      .filter(([, v]) => v > 0.01)
+      .map(([name, value]) => ({
+        name,
+        value: Number(value.toFixed(2)),
+        fill: name.includes('USD') ? '#f59e0b' : '#10b981'
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [allocView, enrichedAssets, bondRows, selectedBroker]);
+
+  // Top Rentabilidade por Ativo (%)
+  const topPerformanceData = useMemo(() => {
+    return enrichedAssets
+      .filter((a) => (selectedBroker === 'TODAS' || a.corretora === selectedBroker) && a.custoBRL > 0)
+      .map((a) => ({
+        ticker: a.ticker,
+        rentabPct: Number(a.rentabPct.toFixed(2))
+      }))
+      .sort((a, b) => Math.abs(b.rentabPct) - Math.abs(a.rentabPct))
+      .slice(0, 8)
+      .sort((a, b) => b.rentabPct - a.rentabPct);
+  }, [enrichedAssets, selectedBroker]);
+
   // Valuation Gordon + Bazin Projetivo (Planilha 1 — Ações)
   const valuationRows = useMemo(
     () =>
@@ -1812,6 +2257,8 @@ function CarteiraDanilloInner() {
     const sum = Number(entries.reduce((s, e) => s + e.val, 0).toFixed(2));
     return { entries, sum };
   }, [settings.targets]);
+
+  const targetSumPct = targetBreakdown.sum;
 
   // Comparativo visual Atual vs Meta (%) por macro-classe
   const classTargetComparison = useMemo(() => {
@@ -1989,9 +2436,10 @@ function CarteiraDanilloInner() {
     const sobraFiis = Math.max(0, budgetFiis - gastoFiis);
 
     // 3) ETFs Internacionais — VOO 60% / SCHD 40%
-    const etfsConfig = Array.isArray(settings.etfsIntConfig) && settings.etfsIntConfig.length > 0
-      ? settings.etfsIntConfig
-      : DEFAULT_ETFS_INT;
+    const etfsConfig =
+      Array.isArray(settings.etfsIntConfig) && settings.etfsIntConfig.length > 0
+        ? settings.etfsIntConfig
+        : DEFAULT_ETFS_INT;
     const sumPesoEtf = Math.max(0.01, etfsConfig.reduce((acc, e) => acc + safeNum(e.peso, 0), 0));
     const etfPlan = etfsConfig.map((e) => {
       const ratio = safeNum(e.peso, 0) / sumPesoEtf;
@@ -2127,6 +2575,28 @@ function CarteiraDanilloInner() {
     return Array.from(yrs).sort((a, b) => b.localeCompare(a));
   }, [dividends]);
 
+  // Auto-marco 1x/dia ao abrir o app (caso ativado em Dólar & Config)
+  useEffect(() => {
+    if (!user || !settings.autoSnapshotOnOpen || autoSnapDoneRef.current) return;
+    if (portfolioAllTotals.total <= 0) return;
+    const today = getTodayISO();
+    const alreadyExists = portfolioSnapshots.some((s) => s.date === today);
+    autoSnapDoneRef.current = true;
+    if (!alreadyExists) {
+      const next = [
+        ...portfolioSnapshots,
+        {
+          date: today,
+          total: Number(portfolioAllTotals.total.toFixed(2)),
+          invested: Number(portfolioAllTotals.cost.toFixed(2)),
+          auto: true
+        }
+      ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      setPortfolioSnapshots(next);
+      persistDoc('snapshots', { items: next });
+    }
+  }, [user, settings.autoSnapshotOnOpen, portfolioAllTotals.total, portfolioAllTotals.cost, portfolioSnapshots, persistDoc]);
+
   // ============================================================================
   // HANDLERS DE CRUD
   // ============================================================================
@@ -2168,34 +2638,9 @@ function CarteiraDanilloInner() {
       description: `O registro de ${formatDateBR(date)} será removido do gráfico de evolução.`,
       confirmLabel: 'Excluir',
       onConfirm: () => {
-        const nextTargetsSettings = {
-          ...settings,
-          targets: { ...DEFAULT_TARGETS },
-          etfsIntConfig: DEFAULT_ETFS_INT
-        };
-        setSettings(nextTargetsSettings);
-        setAssets(DEMO_ASSETS);
-        setBonds(DEMO_BONDS);
-        setValuationItems(DEMO_VALUATION);
-        setFiiValuationItems(DEMO_FIIS);
-        const today = getTodayISO();
-        const d1 = new Date();
-        d1.setDate(d1.getDate() - 30);
-        const d2 = new Date();
-        d2.setDate(d2.getDate() - 15);
-        const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-        const demoSnaps = [
-          { date: toIso(d1), total: 7200, invested: 7000 },
-          { date: toIso(d2), total: 7680, invested: 7350 },
-          { date: today, total: 8080, invested: 7620 }
-        ];
-        setPortfolioSnapshots(demoSnaps);
-        persistDoc('settings', nextTargetsSettings);
-        persistDoc('assets', { items: DEMO_ASSETS });
-        persistDoc('bonds', { items: DEMO_BONDS });
-        persistDoc('valuation', { items: DEMO_VALUATION });
-        persistDoc('fiis_valuation', { items: DEMO_FIIS });
-        persistDoc('snapshots', { items: demoSnaps }, 'Exemplo carregado (12 ações, 6 FIIs, VOO/SCHD e metas 25/25/15/35)!');
+        const next = portfolioSnapshots.filter((s) => s.date !== date);
+        setPortfolioSnapshots(next);
+        persistDoc('snapshots', { items: next }, `Marco de ${formatDateBR(date)} excluído.`);
       }
     });
   };
@@ -2309,29 +2754,43 @@ function CarteiraDanilloInner() {
   const handleLoadDemo = () => {
     setConfirmState({
       title: 'Carregar carteira de exemplo?',
-      description: 'Isso adicionará ativos, títulos de Tesouro e ações de Valuation fictícios para você explorar todos os gráficos.',
+      description: 'Isso carregará ativos, títulos de Tesouro, 12 ações e 6 FIIs modelo editáveis com metas 25/25/15/35.',
       confirmLabel: 'Carregar Exemplo',
       tone: 'emerald',
       onConfirm: () => {
+        const nextSettings = {
+          ...settings,
+          targets: { ...DEFAULT_TARGETS },
+          etfsIntConfig: DEFAULT_ETFS_INT
+        };
+        setSettings(nextSettings);
         setAssets(DEMO_ASSETS);
         setBonds(DEMO_BONDS);
         setValuationItems(DEMO_VALUATION);
+        setFiiValuationItems(DEMO_FIIS);
         const today = getTodayISO();
         const d1 = new Date();
         d1.setDate(d1.getDate() - 30);
         const d2 = new Date();
         d2.setDate(d2.getDate() - 15);
-        const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const toIso = (dt) =>
+          `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
         const demoSnaps = [
           { date: toIso(d1), total: 7200, invested: 7000 },
           { date: toIso(d2), total: 7680, invested: 7350 },
           { date: today, total: 8080, invested: 7620 }
         ];
         setPortfolioSnapshots(demoSnaps);
+        persistDoc('settings', nextSettings);
         persistDoc('assets', { items: DEMO_ASSETS });
         persistDoc('bonds', { items: DEMO_BONDS });
         persistDoc('valuation', { items: DEMO_VALUATION });
-        persistDoc('snapshots', { items: demoSnaps }, 'Exemplo carregado! Você pode editar ou apagar quando quiser.');
+        persistDoc('fiis_valuation', { items: DEMO_FIIS });
+        persistDoc(
+          'snapshots',
+          { items: demoSnaps },
+          'Exemplo carregado (12 ações, 6 FIIs, VOO/SCHD e metas 25/25/15/35)!'
+        );
       }
     });
   };
@@ -2366,7 +2825,6 @@ function CarteiraDanilloInner() {
     setTransactions(nextTx);
     persistDoc('transactions', { items: nextTx });
 
-    // Atualiza posição e PM automaticamente ao registrar nova compra/venda
     if (!editingTxId && txApplyPosition) {
       const idx = assets.findIndex(
         (a) => a.ticker === ticker && a.corretora === txObj.corretora
@@ -2591,14 +3049,6 @@ function CarteiraDanilloInner() {
     persistDoc('fiis_valuation', { items: next }, `${parsed.length} FII(s) importado(s) da planilha!`);
     setCsvValFiis('');
   };
-    const next = editingValId
-      ? valuationItems.map((v) => (v.id === editingValId ? obj : v))
-      : [...valuationItems, obj];
-    setValuationItems(next);
-    persistDoc('valuation', { items: next }, `${ticker} salvo no Valuation!`);
-    setEditingValId(null);
-    setValForm({ ticker: '', cotacao: '', lucroProj: '', papeis: '', payout: '0.5', roe: '0.18' });
-  };
 
   const handleImportCsv = () => {
     const parsed = parseCsvAssets(csvText);
@@ -2764,11 +3214,6 @@ function CarteiraDanilloInner() {
       </>
     );
   }
-
-  const targetSumPct = Object.values(settings.targets || DEFAULT_TARGETS).reduce(
-    (s, v) => s + safeNum(v, 0),
-    0
-  const targetSumPct = targetBreakdown.sum;
 
   // ============================================================================
   // RENDER PRINCIPAL AUTENTICADO
@@ -3132,20 +3577,286 @@ function CarteiraDanilloInner() {
                       ? 'text-emerald-400'
                       : scopeSummary.lucro < -0.005
                       ? 'text-rose-400'
-                      : 'text-slate-200'
+                      : 'text-sky-300'
                   }
                   accentClass={
                     scopeSummary.lucro > 0.005
                       ? 'text-emerald-400'
                       : scopeSummary.lucro < -0.005
                       ? 'text-rose-400'
-                      : 'text-slate-400'
+                      : 'text-sky-400'
                   }
                   glowClass={
                     scopeSummary.lucro > 0.005
                       ? 'from-emerald-500/15'
                       : scopeSummary.lucro < -0.005
                       ? 'from-rose-500/15'
+                      : 'from-sky-500/15'
+                  }
+                />
+                <KpiCard
+                  title="Renda Passiva Projetada"
+                  value={formatBRL(scopeSummary.rendaMensal, maskValues)}
+                  subtitle={`${formatBRL(scopeSummary.rendaAnual, maskValues)}/ano • DY ${scopeSummary.dyCarteira.toFixed(2).replace('.', ',')}%`}
+                  icon={Calendar}
+                  valueClass="text-amber-300"
+                  accentClass="text-amber-400"
+                  glowClass="from-amber-500/15"
+                />
+              </div>
+
+              {/* 4 KPIs Secundários (Compactos) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tendência Recente</div>
+                    <div
+                      className={`text-sm font-bold flex items-center gap-1 mt-0.5 ${
+                        snapshotTrend.status === 'Crescendo'
+                          ? 'text-emerald-400'
+                          : snapshotTrend.status === 'Caindo'
+                          ? 'text-rose-400'
+                          : 'text-sky-300'
+                      }`}
+                    >
+                      {snapshotTrend.status === 'Crescendo' && <TrendingUp className="w-3.5 h-3.5" />}
+                      {snapshotTrend.status === 'Caindo' && <TrendingDown className="w-3.5 h-3.5" />}
+                      {snapshotTrend.status === 'Estável' && <Minus className="w-3.5 h-3.5" />}
+                      {snapshotTrend.status}
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {formatSignedBRL(snapshotTrend.delta, maskValues)}
+                  </span>
+                </div>
+
+                <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tesouro &amp; RF (Líq.)</div>
+                    <div className="text-sm font-bold text-teal-300 tabular-nums mt-0.5">
+                      {formatBRL(totalBondsLiquid, maskValues)}
+                    </div>
+                  </div>
+                  <Landmark className="w-4 h-4 text-teal-400/70" />
+                </div>
+
+                <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Exposição Dólar</div>
+                    <div className="text-sm font-bold text-amber-300 tabular-nums mt-0.5">
+                      {formatBRL(scopeSummary.exposicaoUsdBRL, maskValues)}
+                    </div>
+                  </div>
+                  <Globe className="w-4 h-4 text-amber-400/70" />
+                </div>
+
+                <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Abaixo do Teto</div>
+                    <div className="text-sm font-bold text-emerald-300 tabular-nums mt-0.5">
+                      {scopeSummary.abaixoDoTetoCount} ativo(s)
+                    </div>
+                  </div>
+                  <Target className="w-4 h-4 text-emerald-400/70" />
+                </div>
+              </div>
+
+              {/* Primeira Linha de Gráficos: Evolução vs Benchmarks + Alocação Donut */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Activity className="w-4 h-4 text-emerald-400" />
+                        Evolução Patrimonial vs Benchmarks
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        {portfolioSnapshots.length} marco(s) salvo(s) • Compare com CDI, IPCA e IBOV
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['7D', '30D', '90D', 'TUDO'].map((rng) => (
+                        <button
+                          key={rng}
+                          type="button"
+                          onClick={() => setChartRange(rng)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${
+                            chartRange === rng
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+                          }`}
+                        >
+                          {rng}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleRegisterSnapshot}
+                        className="px-3 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-[10px] font-bold flex items-center gap-1 transition"
+                      >
+                        <Camera className="w-3 h-3" />
+                        Registrar Marco Atual
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-amber-300">
+                      <input
+                        type="checkbox"
+                        checked={showBenchmarks.cdi}
+                        onChange={(e) => setShowBenchmarks((b) => ({ ...b, cdi: e.target.checked }))}
+                        className="rounded accent-amber-400"
+                      />
+                      CDI ({safeNum(settings.cdiAnual, 12.15).toFixed(1)}%)
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-sky-300">
+                      <input
+                        type="checkbox"
+                        checked={showBenchmarks.ipca}
+                        onChange={(e) => setShowBenchmarks((b) => ({ ...b, ipca: e.target.checked }))}
+                        className="rounded accent-sky-400"
+                      />
+                      IPCA ({safeNum(settings.ipca12m, 4.5).toFixed(1)}%)
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-violet-300">
+                      <input
+                        type="checkbox"
+                        checked={showBenchmarks.ibov}
+                        onChange={(e) => setShowBenchmarks((b) => ({ ...b, ibov: e.target.checked }))}
+                        className="rounded accent-violet-400"
+                      />
+                      IBOV ({safeNum(settings.ibov12m, 8.5).toFixed(1)}%)
+                    </label>
+                  </div>
+
+                  {evolutionSeries.length === 0 ? (
+                    <EmptyChartState
+                      icon={Activity}
+                      title="Nenhum marco registrado ainda"
+                      description="Clique em Registrar Marco Atual para começar a acompanhar sua curva patrimonial ao longo do tempo."
+                      actionLabel="Registrar Marco Atual"
+                      onAction={handleRegisterSnapshot}
+                    />
+                  ) : (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <ComposedChart data={evolutionSeries} margin={{ left: 0, right: 10, top: 8 }}>
+                        <defs>
+                          <linearGradient id="patrimonioGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                        <XAxis dataKey="label" stroke="#64748b" tick={{ fontSize: 11 }} />
+                        <YAxis
+                          stroke="#64748b"
+                          tick={{ fontSize: 11 }}
+                          width={64}
+                          tickFormatter={(v) => (maskValues ? '•••' : `${(v / 1000).toFixed(1)}k`)}
+                        />
+                        <Tooltip content={<CustomChartTooltip maskValues={maskValues} />} />
+                        <Area
+                          type="monotone"
+                          dataKey="Patrimônio"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          fill="url(#patrimonioGrad)"
+                        />
+                        <Line type="monotone" dataKey="Investido" stroke="#64748b" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
+                        {showBenchmarks.cdi && (
+                          <Line type="monotone" dataKey="CDI" stroke="#f59e0b" strokeWidth={1.5} dot={false} />
+                        )}
+                        {showBenchmarks.ipca && (
+                          <Line type="monotone" dataKey="IPCA" stroke="#38bdf8" strokeWidth={1.5} dot={false} />
+                        )}
+                        {showBenchmarks.ibov && (
+                          <Line type="monotone" dataKey="IBOV" stroke="#8b5cf6" strokeWidth={1.5} dot={false} />
+                        )}
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+
+                {/* Alocação Donut */}
+                <div className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 flex flex-col">
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <PieChartIcon className="w-4 h-4 text-sky-400" />
+                      Alocação
+                    </h3>
+                    <div className="flex gap-1 bg-slate-950/70 p-0.5 rounded-lg border border-slate-800">
+                      {[
+                        { id: 'classe', label: 'Classe' },
+                        { id: 'corretora', label: 'Corretora' },
+                        { id: 'moeda', label: 'Moeda' }
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setAllocView(m.id)}
+                          className={`px-2 py-1 rounded-md text-[10px] font-semibold transition ${
+                            allocView === m.id
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {allocData.length === 0 ? (
+                    <EmptyChartState
+                      icon={PieChartIcon}
+                      title="Sem alocação para exibir"
+                      description="Adicione ativos ou títulos de Renda Fixa para visualizar a pizza."
+                    />
+                  ) : (
+                    <div className="flex-1 flex flex-col justify-between gap-2">
+                      <ResponsiveContainer width="100%" height={195}>
+                        <RePieChart>
+                          <Pie
+                            data={allocData}
+                            dataKey="value"
+                            nameKey="name"
+                            innerRadius={52}
+                            outerRadius={80}
+                            paddingAngle={2}
+                            stroke="none"
+                          >
+                            {allocData.map((entry) => (
+                              <Cell key={entry.name} fill={entry.fill} />
+                            ))}
+                          </Pie>
+                          <Tooltip content={<CustomChartTooltip maskValues={maskValues} />} />
+                        </RePieChart>
+                      </ResponsiveContainer>
+                      <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-1">
+                        {(() => {
+                          const totalPie = allocData.reduce((s, d) => s + d.value, 0) || 1;
+                          return allocData.map((d) => (
+                            <div key={d.name} className="flex items-center justify-between text-xs">
+                              <span className="flex items-center gap-2 text-slate-300 truncate">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: d.fill }}
+                                />
+                                {d.name}
+                              </span>
+                              <span className="font-semibold text-white tabular-nums">
+                                {((d.value / totalPie) * 100).toFixed(1).replace('.', ',')}%
+                              </span>
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Segunda Linha: Top Rentabilidade + Atual vs Meta (%) */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
                 <div className="xl:col-span-6 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5">
@@ -3192,7 +3903,10 @@ function CarteiraDanilloInner() {
                     <div>
                       <h3 className="text-sm font-bold text-white">Carteira Atual vs Meta (%)</h3>
                       <p className="text-[11px] text-slate-400">
-                        Soma das metas: <strong className={Math.abs(targetSumPct - 100) < 0.05 ? 'text-emerald-400' : 'text-amber-300'}>{targetSumPct}%</strong>
+                        Soma das metas:{' '}
+                        <strong className={Math.abs(targetSumPct - 100) < 0.05 ? 'text-emerald-400' : 'text-amber-300'}>
+                          {targetSumPct}%
+                        </strong>
                         {Math.abs(targetSumPct - 100) >= 0.05 && ' (ajuste em Dólar & Config)'}
                       </p>
                     </div>
@@ -3223,7 +3937,7 @@ function CarteiraDanilloInner() {
                 </div>
               </div>
 
-              {/* Central de Rebalanceamento & Novos Aportes (6 Ações / 1 por setor + 6 FIIs + VOO/SCHD + RF) */}
+              {/* Central de Rebalanceamento & Novos Aportes */}
               <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-5">
                 <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
                   <div>
@@ -3251,7 +3965,9 @@ function CarteiraDanilloInner() {
                       onChange={(e) => setAporteMode(e.target.value)}
                       className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-xs text-slate-200"
                     >
-                      <option value="meta_fixa">Meta Fixa ({aportePlanner.pctAcao.toFixed(0)}/{aportePlanner.pctFii.toFixed(0)}/{aportePlanner.pctEtf.toFixed(0)}/{aportePlanner.pctRf.toFixed(0)})</option>
+                      <option value="meta_fixa">
+                        Meta Fixa ({aportePlanner.pctAcao.toFixed(0)}/{aportePlanner.pctFii.toFixed(0)}/{aportePlanner.pctEtf.toFixed(0)}/{aportePlanner.pctRf.toFixed(0)})
+                      </option>
                       <option value="rebalancear">Rebalancear pelo Déficit</option>
                     </select>
                     <select
@@ -3363,7 +4079,7 @@ function CarteiraDanilloInner() {
                   </button>
                 </div>
 
-                {/* Caso ainda não tenha carregado as 2 planilhas */}
+                {/* Tabelas de Compras Sugeridas */}
                 {valuationItems.length === 0 && fiiValuationItems.length === 0 ? (
                   <div className="rounded-xl bg-slate-950/60 border border-dashed border-slate-700 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="text-xs text-slate-400">
@@ -3416,7 +4132,7 @@ function CarteiraDanilloInner() {
                                     <div className="font-bold text-white flex items-center gap-1.5">
                                       {s.ticker}
                                       {s.repeatedSector && (
-                                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                                           2º+ setor
                                         </span>
                                       )}
@@ -3724,6 +4440,262 @@ function CarteiraDanilloInner() {
           )}
 
           {/* ============================================================== */}
+          {/* ABA 2: TESOURO DIRETO & RENDA FIXA (COM IR REGRESSIVO)         */}
+          {/* ============================================================== */}
+          {activeTab === 'tesouro' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <KpiCard
+                  title="Total Aplicado (RF)"
+                  value={formatBRL(totalBondsAllCost, maskValues)}
+                  subtitle={`${bonds.length} título(s) cadastrado(s)`}
+                  icon={Briefcase}
+                  accentClass="text-sky-400"
+                  glowClass="from-sky-500/15"
+                />
+                <KpiCard
+                  title="Valor Líquido Estimado"
+                  value={formatBRL(totalBondsAllLiquid, maskValues)}
+                  subtitle="Já descontando tabela regressiva de IR (LCI/LCA isento)"
+                  icon={Landmark}
+                  valueClass="text-teal-300"
+                  accentClass="text-teal-400"
+                  glowClass="from-teal-500/15"
+                />
+                <KpiCard
+                  title="Rendimento Líquido"
+                  value={formatSignedBRL(totalBondsAllLiquid - totalBondsAllCost, maskValues)}
+                  subtitle={formatPct(
+                    totalBondsAllCost > 0
+                      ? ((totalBondsAllLiquid - totalBondsAllCost) / totalBondsAllCost) * 100
+                      : 0
+                  )}
+                  icon={TrendingUp}
+                  valueClass="text-emerald-400"
+                  accentClass="text-emerald-400"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <form
+                  onSubmit={handleSaveBond}
+                  className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
+                >
+                  <h3 className="text-sm font-bold text-white">
+                    {editingBondId ? 'Editar Título de Renda Fixa' : 'Adicionar Título (Tesouro / CDB / LCI)'}
+                  </h3>
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Nome do Título</label>
+                      <input
+                        type="text"
+                        required
+                        value={bondForm.nome}
+                        onChange={(e) => setBondForm((f) => ({ ...f, nome: e.target.value }))}
+                        placeholder="Ex.: Tesouro IPCA+ 2035"
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Indexador</label>
+                        <select
+                          value={bondForm.tipo}
+                          onChange={(e) => setBondForm((f) => ({ ...f, tipo: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                        >
+                          <option value="IPCA+">IPCA+</option>
+                          <option value="SELIC">SELIC</option>
+                          <option value="PREFIXADO">PREFIXADO</option>
+                          <option value="CDI">CDB / CDI</option>
+                          <option value="LCI/LCA">LCI/LCA (Isento IR)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Corretora</label>
+                        <input
+                          type="text"
+                          value={bondForm.corretora}
+                          onChange={(e) => setBondForm((f) => ({ ...f, corretora: e.target.value }))}
+                          placeholder="XP"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Data Aplicação</label>
+                        <input
+                          type="date"
+                          value={bondForm.dataAplicacao}
+                          onChange={(e) => setBondForm((f) => ({ ...f, dataAplicacao: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Vencimento</label>
+                        <input
+                          type="date"
+                          value={bondForm.vencimento}
+                          onChange={(e) => setBondForm((f) => ({ ...f, vencimento: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Valor Aplicado (R$)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          required
+                          value={bondForm.valorAplicado}
+                          onChange={(e) => setBondForm((f) => ({ ...f, valorAplicado: e.target.value }))}
+                          placeholder="2500,00"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Taxa (% a.a. ou % CDI)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={bondForm.taxa}
+                          onChange={(e) => setBondForm((f) => ({ ...f, taxa: e.target.value }))}
+                          placeholder="6,5 ou 100"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold transition"
+                    >
+                      {editingBondId ? 'Atualizar Título' : 'Salvar Título'}
+                    </button>
+                    {editingBondId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBondId(null);
+                          setBondForm({
+                            nome: '',
+                            tipo: 'IPCA+',
+                            corretora: 'XP',
+                            dataAplicacao: getTodayISO(),
+                            vencimento: '2035-05-15',
+                            valorAplicado: '',
+                            taxa: '6.5'
+                          });
+                        }}
+                        className="px-3 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold"
+                      >
+                        Cancelar
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-x-auto">
+                  <table className="w-full text-left text-xs min-w-[700px]">
+                    <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-4 py-3">Título</th>
+                        <th className="px-4 py-3 text-right">Dias Úteis</th>
+                        <th className="px-4 py-3 text-right">Aplicado</th>
+                        <th className="px-4 py-3 text-right">IR Estimado</th>
+                        <th className="px-4 py-3 text-right">Líquido</th>
+                        <th className="px-4 py-3 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {bondRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                            Nenhum título cadastrado ainda. Use o formulário ao lado para incluir Tesouro, CDB ou LCI/LCA.
+                          </td>
+                        </tr>
+                      ) : (
+                        bondRows.map((b) => (
+                          <tr key={b.id} className="hover:bg-slate-800/30">
+                            <td className="px-4 py-3">
+                              <div className="font-bold text-white flex items-center gap-1.5">
+                                {b.nome}
+                                {b.metrics.isentoIR && (
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    ISENTO IR
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {b.tipo} ({b.taxa}%) • {b.corretora} • Venc.: {formatDateBR(b.vencimento)}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                              <div>{b.metrics.diasUteis} du</div>
+                              <div className="text-[10px] text-slate-500">{b.metrics.diasCorridos} dc</div>
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                              {formatBRL(b.valorAplicado, maskValues)}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums">
+                              {b.metrics.isentoIR ? (
+                                <span className="text-emerald-400 font-semibold">0%</span>
+                              ) : (
+                                <div>
+                                  <div className="text-amber-300">{formatBRL(b.metrics.valorIR, maskValues)}</div>
+                                  <div className="text-[10px] text-slate-500">{b.metrics.aliquotaIRPct.toFixed(1)}%</div>
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums">
+                              <div className="font-bold text-teal-300">{formatBRL(b.metrics.valorLiquido, maskValues)}</div>
+                              <div className="text-[10px] text-emerald-400">{formatPct(b.metrics.rentabLiquidaPct)}</div>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingBondId(b.id);
+                                    setBondForm({
+                                      nome: b.nome,
+                                      tipo: b.tipo,
+                                      corretora: b.corretora,
+                                      dataAplicacao: b.dataAplicacao,
+                                      vencimento: b.vencimento,
+                                      valorAplicado: String(b.valorAplicado),
+                                      taxa: String(b.taxa)
+                                    });
+                                  }}
+                                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                                  title="Editar título"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = bonds.filter((x) => x.id !== b.id);
+                                    setBonds(next);
+                                    persistDoc('bonds', { items: next }, 'Título removido.');
+                                  }}
+                                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+                                  title="Excluir título"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ============================================================== */}
           {/* ABA 3: VALUATION & GORDON IPCA+ (2 PLANILHAS + ETF INT.)       */}
           {/* ============================================================== */}
           {activeTab === 'valuation' && (
@@ -3765,7 +4737,7 @@ function CarteiraDanilloInner() {
                 </button>
               </div>
 
-              {/* SUB-ABA 1: AÇÕES (12 MONITORADAS — BAZIN PROJETIVO + GORDON IPCA+) */}
+              {/* SUB-ABA 1: AÇÕES */}
               {valuationSubTab === 'acoes' && (
                 <div className="space-y-5">
                   <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -4061,7 +5033,7 @@ function CarteiraDanilloInner() {
                 </div>
               )}
 
-              {/* SUB-ABA 2: FIIs (6 MONITORADOS — PLANILHA 2) */}
+              {/* SUB-ABA 2: FIIs */}
               {valuationSubTab === 'fiis' && (
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
                   <form
@@ -4246,7 +5218,7 @@ function CarteiraDanilloInner() {
                 </div>
               )}
 
-              {/* SUB-ABA 3: ETFs INTERNACIONAIS (VOO 60% / SCHD 40%) */}
+              {/* SUB-ABA 3: ETFs INTERNACIONAIS */}
               {valuationSubTab === 'etfs' && (
                 <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-6 max-w-3xl space-y-4">
                   <div>
@@ -4336,7 +5308,7 @@ function CarteiraDanilloInner() {
                 </div>
               )}
 
-              {/* SUB-ABA 4: IMPORTAR DAS 2 PLANILHAS (GOOGLE SHEETS / CSV) */}
+              {/* SUB-ABA 4: IMPORTAR DAS 2 PLANILHAS */}
               {valuationSubTab === 'importar' && (
                 <div className="space-y-4">
                   <div className="flex items-center gap-3 text-xs text-slate-300 px-1">
@@ -4625,7 +5597,8 @@ function CarteiraDanilloInner() {
                     <ShieldCheck className={`w-4 h-4 ${irSalesSummary.ultrapassou ? 'text-rose-400' : 'text-emerald-400'}`} />
                   </div>
                   <div className={`text-xl font-bold tabular-nums ${irSalesSummary.ultrapassou ? 'text-rose-400' : 'text-white'}`}>
-                    {formatBRL(irSalesSummary.vendasAcoesMes, maskValues)} <span className="text-xs font-normal text-slate-500">/ R$ 20.000</span>
+                    {formatBRL(irSalesSummary.vendasAcoesMes, maskValues)}{' '}
+                    <span className="text-xs font-normal text-slate-500">/ R$ 20.000</span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
                     <div
@@ -4732,7 +5705,7 @@ function CarteiraDanilloInner() {
                       <XAxis dataKey="label" stroke="#64748b" tick={{ fontSize: 10 }} />
                       <YAxis stroke="#64748b" tick={{ fontSize: 11 }} width={56} />
                       <Tooltip content={<CustomChartTooltip maskValues={maskValues} />} />
-                      <Bar dataKey="Recebido" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="Recebido" stackId="a" fill="#10b981" />
                       <Bar dataKey="Projetado" stackId="a" fill="#38bdf8" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -5046,7 +6019,7 @@ function CarteiraDanilloInner() {
                     </span>
                   </div>
 
-                  {/* Detalhamento das classes > 0% para enxergar qualquer 1% perdido */}
+                  {/* Detalhamento das classes > 0% */}
                   <div className="text-[11px] bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2 text-slate-300 tabular-nums">
                     {targetBreakdown.entries.length > 0
                       ? targetBreakdown.entries.map((e) => `${e.label} ${e.val}%`).join(' + ')
