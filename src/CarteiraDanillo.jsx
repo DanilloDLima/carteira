@@ -52,17 +52,53 @@ import {
 let app = null;
 let auth = null;
 let db = null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'carteira-danillo';
+
+function resolveFirebaseConfig() {
+  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+    try {
+      return typeof __firebase_config === 'string'
+        ? JSON.parse(__firebase_config)
+        : __firebase_config;
+    } catch (err) {
+      console.warn('__firebase_config inválido:', err);
+    }
+  }
+
+  let env = {};
+  try {
+    env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
+  } catch (err) {
+    env = {};
+  }
+
+  const fromEnv = {
+    apiKey: env.VITE_FIREBASE_API_KEY,
+    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: env.VITE_FIREBASE_APP_ID
+  };
+
+  if (fromEnv.apiKey && fromEnv.projectId) {
+    return fromEnv;
+  }
+  return null;
+}
 
 try {
-  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-    const firebaseConfig = JSON.parse(__firebase_config);
+  const firebaseConfig = resolveFirebaseConfig();
+  if (firebaseConfig) {
     app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
   }
 } catch (err) {
   console.warn('Firebase não inicializado neste ambiente:', err);
+  app = null;
+  auth = null;
+  db = null;
 }
 
 // ============================================================================
@@ -337,6 +373,7 @@ export default function App() {
   // Autenticação Firebase
   useEffect(() => {
     if (!auth) return;
+    let cancelled = false;
     const initAuth = async () => {
       try {
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
@@ -346,62 +383,102 @@ export default function App() {
         }
       } catch (err) {
         console.warn('Erro na autenticação:', err);
+        if (db && !cancelled) {
+          showToast('Verifique as regras/Auth do banco na nuvem para salvar dados.', 'warning');
+        }
       }
     };
     initAuth();
-    const unsubscribe = onAuthStateChanged(auth, setUser);
-    return () => unsubscribe();
-  }, []);
+
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = onAuthStateChanged(
+        auth,
+        (nextUser) => {
+          if (!cancelled) setUser(nextUser);
+        },
+        (err) => {
+          console.warn('Erro no listener de auth:', err);
+        }
+      );
+    } catch (err) {
+      console.warn('Falha ao registrar onAuthStateChanged:', err);
+    }
+    return () => {
+      cancelled = true;
+      try {
+        unsubscribe();
+      } catch (err) {
+        // ignora
+      }
+    };
+  }, [showToast]);
 
   // Listeners Firestore
   useEffect(() => {
     if (!user || !db) return;
 
-    const unsubSettings = onSnapshot(
-      doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'settings'),
-      (snap) => {
-        if (snap.exists()) setSettings((prev) => ({ ...prev, ...snap.data() }));
-      },
-      (err) => console.warn('Erro settings:', err)
-    );
+    const unsubs = [];
+    try {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'settings'),
+          (snap) => {
+            if (snap.exists()) setSettings((prev) => ({ ...prev, ...snap.data() }));
+          },
+          (err) => console.warn('Erro settings:', err)
+        )
+      );
 
-    const unsubAssets = onSnapshot(
-      doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'assets'),
-      (snap) => {
-        if (snap.exists() && Array.isArray(snap.data().items)) {
-          setAssets(snap.data().items);
-        }
-      },
-      (err) => console.warn('Erro assets:', err)
-    );
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'artifacts', appId, 'users', user.uid, 'state', 'assets'),
+          (snap) => {
+            if (snap.exists() && Array.isArray(snap.data().items)) {
+              setAssets(snap.data().items);
+            }
+          },
+          (err) => console.warn('Erro assets:', err)
+        )
+      );
 
-    const unsubTx = onSnapshot(
-      collection(db, 'artifacts', appId, 'users', user.uid, 'transactions'),
-      (snap) => {
-        const list = [];
-        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        setTransactions(list);
-      },
-      (err) => console.warn('Erro transactions:', err)
-    );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'artifacts', appId, 'users', user.uid, 'transactions'),
+          (snap) => {
+            const list = [];
+            snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+            list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            setTransactions(list);
+          },
+          (err) => console.warn('Erro transactions:', err)
+        )
+      );
 
-    const unsubDiv = onSnapshot(
-      collection(db, 'artifacts', appId, 'users', user.uid, 'dividends'),
-      (snap) => {
-        const list = [];
-        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-        setDividends(list);
-      },
-      (err) => console.warn('Erro dividends:', err)
-    );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'artifacts', appId, 'users', user.uid, 'dividends'),
+          (snap) => {
+            const list = [];
+            snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+            list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            setDividends(list);
+          },
+          (err) => console.warn('Erro dividends:', err)
+        )
+      );
+    } catch (err) {
+      console.warn('Falha ao iniciar listeners do Firestore:', err);
+    }
 
     return () => {
-      unsubSettings();
-      unsubAssets();
-      unsubTx();
-      unsubDiv();
+      for (const fn of unsubs) {
+        try {
+          fn();
+        } catch (err) {
+          // ignora
+        }
+      }
     };
   }, [user]);
 
@@ -477,10 +554,14 @@ export default function App() {
 
   // Busca USD/BRL ao vivo ao abrir e a cada 5 minutos (quando autoSyncSheet estiver ativo)
   useEffect(() => {
-    fetchLiveUsdBrl(true);
+    if (typeof fetch === 'function') {
+      fetchLiveUsdBrl(true);
+    }
     if (!settings.autoSyncSheet) return;
     const interval = setInterval(() => {
-      fetchLiveUsdBrl(true);
+      if (typeof fetch === 'function') {
+        fetchLiveUsdBrl(true);
+      }
     }, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, [fetchLiveUsdBrl, settings.autoSyncSheet]);
@@ -539,10 +620,14 @@ export default function App() {
 
   // Busca IPCA 12m ao vivo ao abrir e a cada 12 horas
   useEffect(() => {
-    fetchLiveIpca12m(true);
+    if (typeof fetch === 'function') {
+      fetchLiveIpca12m(true);
+    }
     if (!settings.autoSyncSheet) return;
     const interval = setInterval(() => {
-      fetchLiveIpca12m(true);
+      if (typeof fetch === 'function') {
+        fetchLiveIpca12m(true);
+      }
     }, 12 * 60 * 60 * 1000);
     return () => clearInterval(interval);
   }, [fetchLiveIpca12m, settings.autoSyncSheet]);
@@ -3212,7 +3297,19 @@ export default function App() {
           {activeTab === 'config' && (
             <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 max-w-2xl space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-lg font-bold text-white">Configurações Gerais & Planilha</h3>
+                <div>
+                  <h3 className="text-lg font-bold text-white">Configurações Gerais & Planilha</h3>
+                  <p className="text-xs mt-1 font-mono">
+                    Banco em nuvem:{' '}
+                    {db && user ? (
+                      <span className="text-emerald-400">Conectado (salva entre deploys)</span>
+                    ) : db ? (
+                      <span className="text-amber-400">Autenticando...</span>
+                    ) : (
+                      <span className="text-rose-400">Não configurado (adicione VITE_FIREBASE_* na Vercel)</span>
+                    )}
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
