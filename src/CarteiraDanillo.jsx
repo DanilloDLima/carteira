@@ -64,7 +64,12 @@ import {
   Building2,
   Check,
   ClipboardCopy,
-  Camera
+  Camera,
+  Filter,
+  RotateCcw,
+  Link2,
+  Shield,
+  HelpCircle
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -174,8 +179,7 @@ const LEGACY_KEYS = [
   'carteira_dividends',
   'carteira_snapshots'
 ];
-
-const ASSET_CLASSES = ['AÇÃO', 'FII', 'ETF', 'BDR', 'STOCK', 'REIT', 'RENDA FIXA', 'CRIPTO'];
+const ASSET_CLASSES = ['AÇÃO', 'FII', 'ETF', 'BDR', 'STOCK', 'REIT', 'RENDA FIXA', 'TESOURO RESERVA', 'CRIPTO'];
 const BROKER_SUGGESTIONS = ['XP', 'NuInvest', 'Inter', 'BTG', 'Rico', 'Clear', 'Avenue', 'Nomad', 'Binance'];
 const USD_CLASSES = new Set(['STOCK', 'REIT', 'CRIPTO']);
 const MONTH_NAMES_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -188,6 +192,7 @@ const CLASS_COLORS = {
   'STOCK': '#f59e0b',
   'REIT': '#ec4899',
   'RENDA FIXA': '#14b8a6',
+  'TESOURO RESERVA': '#0ea5e9',
   'CRIPTO': '#f97316'
 };
 
@@ -210,7 +215,16 @@ const DEFAULT_TARGETS = {
   'STOCK': 0,
   'REIT': 0,
   'RENDA FIXA': 35,
+  'TESOURO RESERVA': 0,
   'CRIPTO': 0
+};
+
+const DEFAULT_SHEET_CONFIG = {
+  sheet1Id: '1E5juBWv-81eVsTCFf3_-75ZPsB4yNJreGJTC1Fmrsu4',
+  sheet1FiisTab: 'Aportes',
+  sheet1EtfsTab: 'ETFs',
+  sheet2Id: '1xJdU2esAmU_uqw8Fc3LLp4uAyyzrAvYOgywYSP8ZA2A',
+  sheet2AcoesTab: '2026'
 };
 
 const DEFAULT_ETFS_INT = [
@@ -225,7 +239,8 @@ const CLASS_LABELS = {
   'BDR': 'BDR',
   'STOCK': 'STOCK',
   'REIT': 'REIT',
-  'RENDA FIXA': 'RENDA FIXA',
+  'RENDA FIXA': 'RENDA FIXA / TESOURO',
+  'TESOURO RESERVA': 'TESOURO RESERVA',
   'CRIPTO': 'CRIPTO'
 };
 
@@ -240,13 +255,24 @@ const INITIAL_SETTINGS = {
   spreadRealGordon: 6.5,
   maxGRealGordon: 3.0,
   maxAcoesAporte: 6,
-  criterioRankingAcoes: 'bazin_proj', // 'bazin_proj' | 'bazin_mod_gordon' | 'conservador'
-  exigirGordonNoRanking: true,
+  msMinAcoes: 0, // Margem de segurança mínima do Preço-Teto Projetivo (%)
+  dyMinAcoes: '', // Filtro opcional de DY projetado mínimo (%)
+  gordonMinAcoes: 6.5, // Filtro opcional de Gordon IPCA+ mínimo (%)
+  criterioRankingAcoes: 'bazin_proj', // 'bazin_proj' | 'conservador' | 'dy_proj' | 'gordon_ipca'
+  exigirGordonNoRanking: false,
+  exigirRoeNoRanking: false,
+  diversificarSetorAcoes: true,
   rateioAcoesModo: 'igual', // 'igual' | 'ms'
-  rateioFiisModo: 'todos', // 'todos' | 'elegiveis' | 'ms'
+  maxFiisAporte: 6,
+  msMinFiis: '', // Filtro opcional de MS mínima FIIs (%)
+  dyMinFiis: '', // Filtro opcional de DY mínimo FIIs (%)
+  pvpMaxFiis: '', // Filtro opcional de P/VP máximo FIIs
+  rateioFiisModo: 'igual', // 'igual' | 'ms'
   sobrasParaRf: true,
   etfsIntFracionado: true,
   etfsIntConfig: DEFAULT_ETFS_INT,
+  autoSyncSheets: true,
+  ...DEFAULT_SHEET_CONFIG,
   autoSnapshotOnOpen: false,
   targets: DEFAULT_TARGETS,
   lastUsdUpdate: '',
@@ -264,8 +290,8 @@ const DEMO_ASSETS = [
 ];
 
 const DEMO_BONDS = [
-  { id: 'demo-b1', nome: 'Tesouro IPCA+ 2035', tipo: 'IPCA+', corretora: 'XP', dataAplicacao: '2025-03-10', vencimento: '2035-05-15', valorAplicado: 2500, taxa: 6.45 },
-  { id: 'demo-b2', nome: 'Tesouro Selic 2029', tipo: 'SELIC', corretora: 'NuInvest', dataAplicacao: '2025-08-05', vencimento: '2029-03-01', valorAplicado: 1500, taxa: 0.1 }
+  { id: 'demo-b1', nome: 'Tesouro IPCA+ 2035', tipo: 'IPCA+', isReserva: false, corretora: 'XP', dataAplicacao: '2025-03-10', vencimento: '2035-05-15', valorAplicado: 2500, taxa: 6.45 },
+  { id: 'demo-b2', nome: 'Tesouro Reserva (Selic 2029)', tipo: 'RESERVA', isReserva: true, corretora: 'NuInvest', dataAplicacao: '2025-08-05', vencimento: '2029-03-01', valorAplicado: 1500, taxa: 0.1 }
 ];
 
 // 12 empresas de referência editáveis (substitua ou cole direto da sua planilha de Ações)
@@ -484,7 +510,7 @@ function computeBondMetrics(bond, settings) {
   let taxaEfetivaAnual = 0;
   if (tipo === 'IPCA+') {
     taxaEfetivaAnual = (1 + ipca) * (1 + taxa / 100) - 1;
-  } else if (tipo === 'SELIC') {
+  } else if (tipo === 'SELIC' || tipo === 'RESERVA' || tipo === 'TESOURO RESERVA') {
     taxaEfetivaAnual = (1 + selic) * (1 + taxa / 100) - 1;
   } else if (tipo === 'CDI' || tipo === 'LCI/LCA') {
     // Se taxa > 20, trata como % do CDI (ex.: 100 = 100% do CDI); senão taxa fixa a.a.
@@ -493,6 +519,7 @@ function computeBondMetrics(bond, settings) {
     taxaEfetivaAnual = taxa / 100;
   }
 
+  const isReserva = tipo === 'RESERVA' || tipo === 'TESOURO RESERVA' || Boolean(bond.isReserva);
   const fator = Math.pow(1 + Math.max(-0.5, taxaEfetivaAnual), diasUteis / 252);
   const valorBruto = principal * fator;
   const rendimentoBruto = Math.max(0, valorBruto - principal);
@@ -512,6 +539,7 @@ function computeBondMetrics(bond, settings) {
   const rentabLiquidaPct = principal > 0 ? (rendimentoLiquido / principal) * 100 : 0;
 
   return {
+    isReserva,
     diasCorridos,
     diasUteis,
     taxaEfetivaPct: taxaEfetivaAnual * 100,
@@ -527,16 +555,22 @@ function computeBondMetrics(bond, settings) {
 }
 
 /**
- * Valuation completo unindo:
- * - Planilha 1 (Teto Projetivo Bazin + índice Gordon IPCA+ composto)
- * - Auditoria Gordon Real (DDM IPCA+ corrigido com trava g_real)
+ * Valuation completo unindo (sem Bazin Mod. Gordon):
+ * 1. Preço-Teto Bazin Projetivo (DPA_proj ÷ DY exigido)
+ * 2. Retorno Real Estimado Gordon IPCA+ da planilha ((1+DY) × (1+g_real) − 1) — opcional (requer ROE)
+ * 3. Preço Justo Gordon Real (DDM corrigido com trava g_real) — opcional (requer ROE)
  */
 function computeGordonValuation(item, settings) {
   const cot = safeNum(item.cotacao, 0);
   const lucroProj = safeNum(item.lucroProj, 0);
   const papeis = safeNum(item.papeis, 0);
   const payout = Math.min(Math.max(safeNum(item.payout, 0), 0), 1.5);
-  const roe = safeNum(item.roe, 0);
+  const hasRoe =
+    item.roe !== '' &&
+    item.roe !== null &&
+    item.roe !== undefined &&
+    Number.isFinite(Number(item.roe));
+  const roe = hasRoe ? safeNum(item.roe, 0) : null;
 
   const ipca = safeNum(settings.ipca12m, 4.5) / 100;
   const dyExigidoPct =
@@ -551,37 +585,41 @@ function computeGordonValuation(item, settings) {
   const dpa = lpa * payout;
   const dyProj = cot > 0 ? dpa / cot : 0;
 
-  // Planilha: Preço-Teto Projetivo (Bazin) = DPA_proj / DY_exigido
+  // 1) Preço-Teto Projetivo (Bazin) = DPA_proj / DY_exigido
   const precoTetoBazin = dpa > 0 ? dpa / dyExigido : 0;
   const margemBazin = cot > 0 && precoTetoBazin > 0 ? (precoTetoBazin - cot) / cot : 0;
 
-  // Crescimento sustentável g = ROE * (1 - payout)
-  const crescNominal = Math.max(0, roe * Math.max(0, 1 - payout));
-  const rendNominal = crescNominal + dyProj;
-  const rendReal = (1 + rendNominal) / (1 + ipca) - 1;
-  const crescRealBruto = (1 + crescNominal) / (1 + ipca) - 1;
-  const gRealTravado = Math.min(Math.max(crescRealBruto, 0), gRealCap);
+  // 2) & 3) Indicadores que dependem de ROE (opcional)
+  let crescNominal = null;
+  let rendNominal = null;
+  let rendReal = null;
+  let crescRealBruto = null;
+  let gRealTravado = null;
+  let gordonIpcaSheet = null;
+  let precoGordonReal = null;
+  let margemGordon = null;
+  let gordonValido = false;
 
-  // Indicador composto Gordon IPCA+ da planilha original: (1 + dyProj) * (1 + crescReal) - 1
-  const gordonIpcaSheet = (1 + dyProj) * (1 + crescRealBruto) - 1;
+  if (hasRoe && roe !== null) {
+    crescNominal = Math.max(0, roe * Math.max(0, 1 - payout));
+    rendNominal = crescNominal + dyProj;
+    rendReal = (1 + rendNominal) / (1 + ipca) - 1;
+    crescRealBruto = (1 + crescNominal) / (1 + ipca) - 1;
+    gRealTravado = Math.min(Math.max(crescRealBruto, 0), gRealCap);
 
-  // Preço Justo Gordon Real (DDM corrigido) — protegido contra denominador <= 0
-  const spreadLiquido = kReal - gRealTravado;
-  const gordonValido = dpa > 0 && spreadLiquido > 0.005;
-  const precoGordonReal = gordonValido
-    ? (dpa * (1 + gRealTravado)) / spreadLiquido
-    : null;
-  const margemGordon =
-    precoGordonReal && cot > 0 ? (precoGordonReal - cot) / cot : null;
+    // Retorno real anual composto da planilha: (1 + dyProj) * (1 + crescReal) - 1
+    gordonIpcaSheet = (1 + dyProj) * (1 + crescRealBruto) - 1;
 
-  // Bazin Modificado por Gordon (média equilibrada) & Conservador (menor entre ambos)
-  const tetoModGordon =
-    precoGordonReal && precoTetoBazin > 0
-      ? (precoTetoBazin + precoGordonReal) / 2
-      : precoTetoBazin;
-  const margemModGordon =
-    cot > 0 && tetoModGordon > 0 ? (tetoModGordon - cot) / cot : 0;
+    // Preço Justo Gordon Real (DDM corrigido) — protegido contra denominador <= 0
+    const spreadLiquido = kReal - gRealTravado;
+    gordonValido = dpa > 0 && spreadLiquido > 0.005;
+    if (gordonValido) {
+      precoGordonReal = (dpa * (1 + gRealTravado)) / spreadLiquido;
+      margemGordon = cot > 0 ? (precoGordonReal - cot) / cot : null;
+    }
+  }
 
+  // Conservador: menor valor entre Bazin Projetivo e Gordon Real (quando ROE estiver preenchido)
   const tetoConservador =
     precoGordonReal && precoTetoBazin > 0
       ? Math.min(precoTetoBazin, precoGordonReal)
@@ -589,11 +627,19 @@ function computeGordonValuation(item, settings) {
   const margemConservadora =
     cot > 0 && tetoConservador > 0 ? (tetoConservador - cot) / cot : 0;
 
-  // Filtro Gordon IPCA+ da planilha (retorno composto >= spread real exigido)
-  const passaFiltroGordon = gordonIpcaSheet >= kReal;
+  // Comparação do retorno Gordon IPCA+ contra o spread real mínimo configurado
+  const gordonMinPct =
+    settings.gordonMinAcoes !== '' &&
+    settings.gordonMinAcoes !== null &&
+    settings.gordonMinAcoes !== undefined
+      ? safeNum(settings.gordonMinAcoes, kReal * 100)
+      : kReal * 100;
+  const passaFiltroGordon = hasRoe && gordonIpcaSheet !== null
+    ? gordonIpcaSheet * 100 >= gordonMinPct
+    : false;
 
   let verdict = 'NEUTRO';
-  if (margemBazin >= 0.2 && passaFiltroGordon) {
+  if (margemBazin >= 0.2 && (!hasRoe || passaFiltroGordon)) {
     verdict = 'FORTE COMPRA';
   } else if (margemBazin >= 0) {
     verdict = 'COMPRA';
@@ -602,50 +648,62 @@ function computeGordonValuation(item, settings) {
   }
 
   return {
+    hasRoe,
     lpa,
     dpa,
     dyProjPct: dyProj * 100,
     dyExigidoUsadoPct: dyExigidoPct,
     precoTetoBazin,
     margemBazinPct: margemBazin * 100,
-    crescNominalPct: crescNominal * 100,
-    rendNominalPct: rendNominal * 100,
-    rendRealPct: rendReal * 100,
-    crescRealBrutoPct: crescRealBruto * 100,
-    gRealTravadoPct: gRealTravado * 100,
-    gordonIpcaSheetPct: gordonIpcaSheet * 100,
+    crescNominalPct: crescNominal !== null ? crescNominal * 100 : null,
+    rendNominalPct: rendNominal !== null ? rendNominal * 100 : null,
+    rendRealPct: rendReal !== null ? rendReal * 100 : null,
+    crescRealBrutoPct: crescRealBruto !== null ? crescRealBruto * 100 : null,
+    gRealTravadoPct: gRealTravado !== null ? gRealTravado * 100 : null,
+    gordonIpcaSheetPct: gordonIpcaSheet !== null ? gordonIpcaSheet * 100 : null,
     passaFiltroGordon,
     precoGordonReal,
     margemGordonPct: margemGordon !== null ? margemGordon * 100 : null,
-    tetoModGordon,
-    margemModGordonPct: margemModGordon * 100,
     tetoConservador,
     margemConservadoraPct: margemConservadora * 100,
-    retornoRealEsperadoPct: rendReal * 100,
+    retornoRealEsperadoPct: rendReal !== null ? rendReal * 100 : null,
     gordonValido,
     verdict
   };
 }
 
 /**
- * Planilha 2 (FIIs): Preço-Teto Projetivo por DY Alvo.
+ * Planilha 1 (FIIs): Preço-Teto Projetivo por DY Alvo (DY alvo e P/VP são opcionais).
  */
 function computeFiiValuation(item, settings) {
   const cot = safeNum(item.cotacao, 0);
   const divMensal = safeNum(item.divMensalProj, 0);
   const divAnual = divMensal * 12;
-  const dyAlvoPct =
-    safeNum(item.dyAlvo, 0) > 0
-      ? safeNum(item.dyAlvo, 9.5)
-      : safeNum(settings.dyAlvoFii, 9.5);
+  const hasCustomDyAlvo =
+    item.dyAlvo !== '' &&
+    item.dyAlvo !== null &&
+    item.dyAlvo !== undefined &&
+    safeNum(item.dyAlvo, 0) > 0;
+  const dyAlvoPct = hasCustomDyAlvo
+    ? safeNum(item.dyAlvo, 9.5)
+    : safeNum(settings.dyAlvoFii, 9.5);
+  const hasPvp =
+    item.pvp !== '' &&
+    item.pvp !== null &&
+    item.pvp !== undefined &&
+    Number.isFinite(parseLocaleNumber(item.pvp, NaN));
+  const pvpVal = hasPvp ? parseLocaleNumber(item.pvp, 1) : null;
   const dyProjPct = cot > 0 ? (divAnual / cot) * 100 : 0;
   const precoTeto = dyAlvoPct > 0 && divAnual > 0 ? divAnual / (dyAlvoPct / 100) : 0;
   const margemPct = cot > 0 && precoTeto > 0 ? ((precoTeto - cot) / cot) * 100 : 0;
   const elegivel = cot > 0 && precoTeto > 0 && cot <= precoTeto;
   return {
     divAnual,
+    hasCustomDyAlvo,
     dyAlvoPct,
     dyProjPct,
+    hasPvp,
+    pvpVal,
     precoTeto,
     margemPct,
     elegivel,
@@ -654,8 +712,405 @@ function computeFiiValuation(item, settings) {
 }
 
 /**
+ * Extrai o ID de uma URL do Google Sheets ou retorna o próprio ID limpo.
+ */
+function extractGoogleSheetId(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return m ? m[1] : s;
+}
+
+/**
+ * Converte percentual/razão vindo de planilha ou input ("40%", "40", "0,40" -> 0.40).
+ * Retorna '' quando estiver vazio.
+ */
+function parseOptionalRatio(raw) {
+  if (raw === '' || raw === null || raw === undefined) return '';
+  const s = String(raw).trim();
+  if (!s || s === '-' || s === '—' || /^n\/?a$/i.test(s)) return '';
+  let n = parseLocaleNumber(s, NaN);
+  if (!Number.isFinite(n)) return '';
+  if (s.includes('%') || n > 1.5) n /= 100;
+  return Number(n.toFixed(4));
+}
+
+function parseOptionalNumber(raw) {
+  if (raw === '' || raw === null || raw === undefined) return '';
+  const s = String(raw).trim();
+  if (!s || s === '-' || s === '—' || /^n\/?a$/i.test(s)) return '';
+  const n = parseLocaleNumber(s, NaN);
+  return Number.isFinite(n) ? n : '';
+}
+
+/**
+ * Parser CSV RFC-4180 (suporta campos entre aspas com vírgula interna, ex.: "R$ 1.234,56").
+ */
+function parseCsvMatrix(text) {
+  const src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!src.trim()) return [];
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c !== '')) rows.push(row);
+  return rows;
+}
+
+/**
+ * Busca uma aba de Google Sheets via endpoint público gviz/tq CSV
+ * com fallback automático via JSONP (útil caso CORS bloqueie redirect).
+ */
+async function fetchGoogleSheetMatrix(sheetIdOrUrl, sheetName) {
+  const sheetId = extractGoogleSheetId(sheetIdOrUrl);
+  if (!sheetId) throw new Error('ID da planilha vazio');
+  const encTab = encodeURIComponent(String(sheetName || '').trim());
+
+  // Tentativa 1: fetch CSV direto (gviz/tq)
+  try {
+    const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encTab}`;
+    const res = await fetchWithTimeout(csvUrl, { cache: 'no-store' }, 10000);
+    if (res.ok) {
+      const txt = await res.text();
+      if (/^\s*<!doctype|^\s*<html/i.test(txt)) {
+        throw new Error('PLANILHA_PRIVADA');
+      }
+      const matrix = parseCsvMatrix(txt);
+      if (matrix.length > 0) return matrix;
+    }
+  } catch (err) {
+    if (err?.message === 'PLANILHA_PRIVADA') throw err;
+    // segue para fallback JSONP
+  }
+
+  // Tentativa 2: JSONP via <script> (contorna restrições de CORS em previews)
+  if (typeof document !== 'undefined') {
+    return await new Promise((resolve, reject) => {
+      const cbName = `__gvizCb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const script = document.createElement('script');
+      let finished = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try {
+          delete window[cbName];
+        } catch (err) {
+          window[cbName] = undefined;
+        }
+      };
+
+      const timer = setTimeout(() => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        reject(new Error('Tempo limite ao ler planilha do Google'));
+      }, 10000);
+
+      window[cbName] = (payload) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        try {
+          if (!payload || payload.status === 'error') {
+            reject(new Error('Aba não encontrada ou planilha sem acesso público'));
+            return;
+          }
+          const table = payload.table;
+          const headers = (table?.cols || []).map((c) => String(c?.label || '').trim());
+          const body = (table?.rows || []).map((r) =>
+            (r?.c || []).map((cell) => {
+              if (!cell) return '';
+              if (cell.f !== undefined && cell.f !== null && cell.f !== '') return String(cell.f).trim();
+              if (cell.v !== undefined && cell.v !== null) return String(cell.v).trim();
+              return '';
+            })
+          );
+          const matrix = headers.some(Boolean) ? [headers, ...body] : body;
+          resolve(matrix);
+        } catch (e) {
+          reject(e);
+        }
+      };
+
+      script.onerror = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('Não foi possível acessar a planilha (verifique se está compartilhada como pública)'));
+      };
+
+      script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json;responseHandler=${cbName}&sheet=${encTab}`;
+      document.head.appendChild(script);
+    });
+  }
+
+  throw new Error('Ambiente sem suporte a leitura de planilhas');
+}
+
+/**
+ * Mapeia Planilha 2 -> aba "2026":
+ * Col A (0): Ticker | Col B (1): Cotação | Col C (2): Lucro Projetado | Col D (3): Nº Papéis | Col F (5): Payout
+ * Detecta opcionalmente ROE, Setor e DY Exigido pelos títulos do cabeçalho.
+ */
+function parseSheetAcoes2026(matrix) {
+  if (!Array.isArray(matrix) || matrix.length === 0) return [];
+  const headerIdx = matrix.findIndex((r) =>
+    r.some((c) => /^(ticker|ativo|c[oó]digo|a[cç][aã]o)$/i.test(String(c || '').trim()))
+  );
+  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
+  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+
+  const roeCol = headerRow.findIndex((h) => /\broe\b/i.test(h));
+  const setorCol = headerRow.findIndex((h) => /setor|segment/i.test(h));
+  const dyExigCol = headerRow.findIndex((h) => /dy.*(exig|alvo|min)|yield.*(exig|alvo)/i.test(h));
+
+  const seen = new Set();
+  const out = [];
+  for (let i = startRow; i < matrix.length; i += 1) {
+    const r = matrix[i] || [];
+    const rawTicker = String(r[0] || '').trim().toUpperCase();
+    if (!rawTicker || rawTicker.length > 10 || /\s/.test(rawTicker)) continue;
+    if (/^(TICKER|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|A[CÇ][AÃ]O|C[OÓ]DIGO)$/i.test(rawTicker)) continue;
+    if (!/^[A-Z0-9]{4,8}$/.test(rawTicker)) continue;
+    if (seen.has(rawTicker)) continue;
+
+    const cotacao = parseLocaleNumber(r[1], 0);
+    const lucroProj = parseLocaleNumber(r[2], 0);
+    const papeis = parseLocaleNumber(r[3], 0);
+    const payout = parseOptionalRatio(r[5]);
+    const roe = roeCol >= 0 ? parseOptionalRatio(r[roeCol]) : '';
+    const setor = setorCol >= 0 ? String(r[setorCol] || '').trim() : '';
+    const dyExigidoRaw = dyExigCol >= 0 ? parseOptionalNumber(r[dyExigCol]) : '';
+    const dyExigido =
+      dyExigidoRaw !== '' && dyExigidoRaw > 0 && dyExigidoRaw < 1
+        ? Number((dyExigidoRaw * 100).toFixed(2))
+        : dyExigidoRaw;
+
+    if (cotacao <= 0 && lucroProj <= 0) continue;
+    seen.add(rawTicker);
+    out.push({
+      ticker: rawTicker,
+      cotacao,
+      lucroProj,
+      papeis: papeis > 0 ? papeis : 1,
+      payout: payout !== '' ? payout : 0.5,
+      roe,
+      setor,
+      dyExigido
+    });
+  }
+  return out;
+}
+
+/**
+ * Mapeia Planilha 1 -> aba "Aportes" (FIIs):
+ * Col A (0): Ticker | Col D (3): Cotação
+ * Detecta opcionalmente Último Dividendo, DY Alvo, P/VP e Segmento pelo cabeçalho.
+ */
+function parseSheetFiisAportes(matrix) {
+  if (!Array.isArray(matrix) || matrix.length === 0) return [];
+  const headerIdx = matrix.findIndex((r) =>
+    r.some((c) => /^(ticker|fii|fundo|ativo|c[oó]digo)$/i.test(String(c || '').trim()))
+  );
+  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
+  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+
+  const divCol = headerRow.findIndex((h) =>
+    /[uú]lt.*(div|rend)|div.*(mens|m[eê]s|pago|proj|atual)|rendiment|provent|dpa/i.test(h)
+  );
+  const dyAlvoCol = headerRow.findIndex((h) => /dy.*(alvo|min|exig)|yield.*(alvo|min)/i.test(h));
+  const pvpCol = headerRow.findIndex((h) => /p\s*\/\s*vp|pvp/i.test(h));
+  const segCol = headerRow.findIndex((h) => /segment|setor|tipo|classe/i.test(h));
+
+  const seen = new Set();
+  const out = [];
+  for (let i = startRow; i < matrix.length; i += 1) {
+    const r = matrix[i] || [];
+    const rawTicker = String(r[0] || '').trim().toUpperCase();
+    if (!rawTicker || rawTicker.length > 12 || /\s/.test(rawTicker)) continue;
+    if (/^(TICKER|FII|FUNDO|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|C[OÓ]DIGO|SUBTOTAL)$/i.test(rawTicker)) continue;
+    if (!/^[A-Z]{4}\d{1,2}[A-Z]?$/.test(rawTicker)) continue;
+    if (seen.has(rawTicker)) continue;
+
+    const cotacao = parseLocaleNumber(r[3], 0);
+    let divMensalProj = divCol >= 0 ? parseLocaleNumber(r[divCol], 0) : 0;
+    // Se não achou cabeçalho explícito de dividendo, procura valor coerente (0 < d < 5% da cotação) nas cols B/C/E/F
+    if (divCol < 0 && cotacao > 0) {
+      for (const idx of [4, 2, 5, 6, 1]) {
+        const cand = parseLocaleNumber(r[idx], 0);
+        if (cand > 0 && cand <= cotacao * 0.05) {
+          divMensalProj = cand;
+          break;
+        }
+      }
+    }
+
+    let dyAlvo = dyAlvoCol >= 0 ? parseOptionalNumber(r[dyAlvoCol]) : '';
+    if (dyAlvo !== '' && dyAlvo > 0 && dyAlvo < 1) dyAlvo = Number((dyAlvo * 100).toFixed(2));
+    const pvp = pvpCol >= 0 ? parseOptionalNumber(r[pvpCol]) : '';
+    const segmento = segCol >= 0 ? String(r[segCol] || '').trim() : '';
+
+    if (cotacao <= 0) continue;
+    seen.add(rawTicker);
+    out.push({
+      ticker: rawTicker,
+      cotacao,
+      divMensalProj,
+      dyAlvo,
+      pvp,
+      segmento
+    });
+  }
+  return out;
+}
+
+/**
+ * Mapeia Planilha 1 -> aba "ETFs":
+ * Col A (0): Ticker | Col B (1): Preço (US$)
+ */
+function parseSheetEtfs(matrix) {
+  if (!Array.isArray(matrix) || matrix.length === 0) return [];
+  const headerIdx = matrix.findIndex((r) =>
+    r.some((c) => /^(ticker|etf|ativo|c[oó]digo)$/i.test(String(c || '').trim()))
+  );
+  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
+  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+  const dyCol = headerRow.findIndex((h) => /\bdy\b|yield/i.test(h));
+
+  const seen = new Set();
+  const out = [];
+  for (let i = startRow; i < matrix.length; i += 1) {
+    const r = matrix[i] || [];
+    const rawTicker = String(r[0] || '').trim().toUpperCase();
+    if (!rawTicker || rawTicker.length > 10 || /\s/.test(rawTicker)) continue;
+    if (/^(TICKER|ETF|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|C[OÓ]DIGO)$/i.test(rawTicker)) continue;
+    if (!/^[A-Z0-9.]{1,10}$/.test(rawTicker)) continue;
+    if (seen.has(rawTicker)) continue;
+
+    const cotacaoUsd = parseLocaleNumber(r[1], 0);
+    if (cotacaoUsd <= 0) continue;
+    let dy = dyCol >= 0 ? parseOptionalNumber(r[dyCol]) : '';
+    if (dy !== '' && dy > 0 && dy < 0.2) dy = Number((dy * 100).toFixed(2));
+
+    seen.add(rawTicker);
+    out.push({
+      ticker: rawTicker,
+      cotacaoUsd,
+      dy: dy !== '' ? dy : 0
+    });
+  }
+  return out;
+}
+
+/**
+ * Distribuição de compras iguais com reaproveitamento iterativo das sobras:
+ * 1) Compra todas igualmente (ou proporcional à Margem de Segurança).
+ * 2) Com o dinheiro que sobrar, vai comprando +1 cota de cada ativo que couber no saldo,
+ *    sempre priorizando quem recebeu menos até sobrar o mínimo possível.
+ * O resto final (menor que a cota mais barata) vai para o Tesouro Direto.
+ */
+function allocateEqualWithLeftover(items, budget, mode = 'igual') {
+  const valid = items.filter((it) => safeNum(it.cotacao, 0) > 0);
+  if (valid.length === 0 || budget <= 0) {
+    return { allocations: [], gastoTotal: 0, sobra: Math.max(0, budget) };
+  }
+
+  const sumWeight = valid.reduce((acc, it) => acc + Math.max(0.1, safeNum(it.weightScore, 1)), 0);
+  const work = valid.map((it) => {
+    const ratio =
+      mode === 'ms' && sumWeight > 0
+        ? Math.max(0.1, safeNum(it.weightScore, 1)) / sumWeight
+        : 1 / valid.length;
+    const alocadoIdeal = budget * ratio;
+    const cotasBase = Math.floor(alocadoIdeal / it.cotacao);
+    const gastoBase = cotasBase * it.cotacao;
+    return {
+      ...it,
+      weightPct: ratio * 100,
+      alocado: alocadoIdeal,
+      cotasBase,
+      cotasExtras: 0,
+      cotas: cotasBase,
+      gasto: gastoBase
+    };
+  });
+
+  let remaining = budget - work.reduce((acc, it) => acc + it.gasto, 0);
+  const minPrice = Math.min(...work.map((it) => it.cotacao));
+
+  // Passo 2: round-robin / equalização até sobrar menos que o preço da cota mais barata
+  let guard = 0;
+  while (remaining + 0.0001 >= minPrice && guard < 5000) {
+    guard += 1;
+    const affordable = work.filter((it) => it.cotacao <= remaining + 0.0001);
+    if (affordable.length === 0) break;
+
+    if (mode === 'ms') {
+      // Escolhe quem está mais abaixo do seu peso ideal
+      affordable.sort((a, b) => {
+        const gapA = a.alocado - a.gasto;
+        const gapB = b.alocado - b.gasto;
+        if (Math.abs(gapB - gapA) > 0.01) return gapB - gapA;
+        return safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0);
+      });
+    } else {
+      // Escolhe quem teve o MENOR gasto até agora (mantém todas as compras o mais iguais possível)
+      affordable.sort((a, b) => {
+        if (Math.abs(a.gasto - b.gasto) > 0.01) return a.gasto - b.gasto;
+        if (Math.abs(safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0)) > 0.01) {
+          return safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0);
+        }
+        return a.cotacao - b.cotacao;
+      });
+    }
+
+    const pick = affordable[0];
+    pick.cotas += 1;
+    pick.cotasExtras += 1;
+    pick.gasto += pick.cotacao;
+    remaining -= pick.cotacao;
+  }
+
+  const gastoTotal = work.reduce((acc, it) => acc + it.gasto, 0);
+  return {
+    allocations: work,
+    gastoTotal,
+    sobra: Math.max(0, budget - gastoTotal)
+  };
+}
+
+/**
  * Parser CSV/Sheets Planilha 1 (Ações):
- * TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT,ROE[,DY_EXIGIDO]
+ * TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT[,ROE,DY_EXIGIDO]
  */
 function parseCsvValuationStocks(text) {
   const lines = String(text || '')
@@ -667,18 +1122,16 @@ function parseCsvValuationStocks(text) {
     if (/^(ticker|ativo|c[oó]digo)[\s,;\t]/i.test(line)) continue;
     const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
     const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
-    if (cols.length < 7) continue;
+    if (cols.length < 6) continue;
     const ticker = cols[0].toUpperCase();
     if (!ticker) continue;
     const setor = cols[1] || 'Geral';
     const cotacao = parseLocaleNumber(cols[2], 0);
     const lucroProj = parseLocaleNumber(cols[3], 0);
     const papeis = parseLocaleNumber(cols[4], 1);
-    let payout = parseLocaleNumber(cols[5], 0.5);
-    if (payout > 1.5 || String(cols[5]).includes('%')) payout /= 100;
-    let roe = parseLocaleNumber(cols[6], 0.15);
-    if (roe > 1.5 || String(cols[6]).includes('%')) roe /= 100;
-    const dyExigido = cols[7] ? parseLocaleNumber(cols[7], 6.0) : 6.0;
+    const payout = parseOptionalRatio(cols[5]);
+    const roe = cols[6] !== undefined ? parseOptionalRatio(cols[6]) : '';
+    const dyExigido = cols[7] ? parseOptionalNumber(cols[7]) : '';
     parsed.push({
       id: generateId('val'),
       ticker,
@@ -686,9 +1139,9 @@ function parseCsvValuationStocks(text) {
       cotacao,
       lucroProj,
       papeis: papeis > 0 ? papeis : 1,
-      payout: Number(payout.toFixed(4)),
-      roe: Number(roe.toFixed(4)),
-      dyExigido: dyExigido > 0 ? dyExigido : 6.0
+      payout: payout !== '' ? payout : 0.5,
+      roe,
+      dyExigido: dyExigido !== '' && dyExigido > 0 ? dyExigido : 6.0
     });
   }
   return parsed;
@@ -714,16 +1167,16 @@ function parseCsvValuationFiis(text) {
     const segmento = cols[1] || 'Tijolo';
     const cotacao = parseLocaleNumber(cols[2], 0);
     const divMensalProj = parseLocaleNumber(cols[3], 0);
-    let dyAlvo = cols[4] ? parseLocaleNumber(cols[4], 9.5) : 9.5;
-    if (dyAlvo > 0 && dyAlvo < 1) dyAlvo *= 100;
-    const pvp = cols[5] ? parseLocaleNumber(cols[5], 1.0) : 1.0;
+    let dyAlvo = cols[4] !== undefined ? parseOptionalNumber(cols[4]) : '';
+    if (dyAlvo !== '' && dyAlvo > 0 && dyAlvo < 1) dyAlvo = Number((dyAlvo * 100).toFixed(2));
+    const pvp = cols[5] !== undefined ? parseOptionalNumber(cols[5]) : '';
     parsed.push({
       id: generateId('fii'),
       ticker,
       segmento,
       cotacao,
       divMensalProj,
-      dyAlvo: dyAlvo > 0 ? Number(dyAlvo.toFixed(2)) : 9.5,
+      dyAlvo,
       pvp
     });
   }
@@ -739,9 +1192,24 @@ function normalizeSettings(raw) {
     Array.isArray(raw.etfsIntConfig) && raw.etfsIntConfig.length > 0
       ? raw.etfsIntConfig
       : DEFAULT_ETFS_INT;
+  const criterio =
+    raw.criterioRankingAcoes === 'bazin_mod_gordon' || !raw.criterioRankingAcoes
+      ? 'bazin_proj'
+      : raw.criterioRankingAcoes;
+  const rateioFiis =
+    raw.rateioFiisModo === 'todos' || raw.rateioFiisModo === 'elegiveis' || !raw.rateioFiisModo
+      ? 'igual'
+      : raw.rateioFiisModo;
   return {
     ...INITIAL_SETTINGS,
     ...raw,
+    criterioRankingAcoes: criterio,
+    rateioFiisModo: rateioFiis,
+    sheet1Id: raw.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+    sheet1FiisTab: raw.sheet1FiisTab || DEFAULT_SHEET_CONFIG.sheet1FiisTab,
+    sheet1EtfsTab: raw.sheet1EtfsTab || DEFAULT_SHEET_CONFIG.sheet1EtfsTab,
+    sheet2Id: raw.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+    sheet2AcoesTab: raw.sheet2AcoesTab || DEFAULT_SHEET_CONFIG.sheet2AcoesTab,
     etfsIntConfig: etfsRaw,
     targets: { ...DEFAULT_TARGETS, ...(raw.targets || {}) }
   };
@@ -775,7 +1243,7 @@ function safeWriteStorage(uid, bucket, value) {
 function wipeAllLocalPortfolioStorage(uid) {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    const buckets = ['settings', 'assets', 'transactions', 'dividends', 'snapshots', 'bonds', 'valuation', 'fiis_valuation'];
+    const buckets = ['settings', 'assets', 'transactions', 'dividends', 'snapshots', 'bonds', 'valuation', 'fiis_valuation', 'sheet_catalog'];
     if (uid) {
       buckets.forEach((b) => window.localStorage.removeItem(getUserStorageKey(uid, b)));
     }
@@ -1446,6 +1914,9 @@ function CarteiraDanilloInner() {
   const [bonds, setBonds] = useState([]);
   const [valuationItems, setValuationItems] = useState([]);
   const [fiiValuationItems, setFiiValuationItems] = useState([]);
+  const [sheetCatalog, setSheetCatalog] = useState({ acoes: [], fiis: [], etfs: [], lastSync: '', errors: {} });
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const autoSheetSyncDoneRef = useRef(false);
 
   // Filtros do Dashboard
   const [selectedBroker, setSelectedBroker] = useState('TODAS');
@@ -1458,17 +1929,21 @@ function CarteiraDanilloInner() {
   const [aporteInput, setAporteInput] = useState('2000');
   const [aporteMode, setAporteMode] = useState('meta_fixa'); // 'meta_fixa' | 'rebalancear'
   const [copiedPlan, setCopiedPlan] = useState(false);
+  const [bondFilter, setBondFilter] = useState('TODOS'); // 'TODOS' | 'RESERVA' | 'LONGO_PRAZO'
+  const [newEtfTicker, setNewEtfTicker] = useState('');
+  const [stockLookupHint, setStockLookupHint] = useState('');
+  const [fiiLookupHint, setFiiLookupHint] = useState('');
 
   // Sub-abas de Valuation & Formulários
   const [valuationSubTab, setValuationSubTab] = useState('acoes'); // 'acoes' | 'fiis' | 'etfs' | 'importar'
   const [editingFiiId, setEditingFiiId] = useState(null);
   const [fiiForm, setFiiForm] = useState({
     ticker: '',
-    segmento: 'Shopping',
+    segmento: '',
     cotacao: '',
     divMensalProj: '',
-    dyAlvo: '9.5',
-    pvp: '1.0'
+    dyAlvo: '',
+    pvp: ''
   });
   const [csvValStocks, setCsvValStocks] = useState('');
   const [csvValFiis, setCsvValFiis] = useState('');
@@ -1512,6 +1987,7 @@ function CarteiraDanilloInner() {
   const [bondForm, setBondForm] = useState({
     nome: '',
     tipo: 'IPCA+',
+    isReserva: false,
     corretora: 'XP',
     dataAplicacao: getTodayISO(),
     vencimento: '2035-05-15',
@@ -1522,12 +1998,12 @@ function CarteiraDanilloInner() {
   const [editingValId, setEditingValId] = useState(null);
   const [valForm, setValForm] = useState({
     ticker: '',
-    setor: 'Bancos',
+    setor: '',
     cotacao: '',
     lucroProj: '',
     papeis: '',
-    payout: '0.5',
-    roe: '0.18',
+    payout: '',
+    roe: '',
     dyExigido: '6'
   });
 
@@ -1559,6 +2035,7 @@ function CarteiraDanilloInner() {
     setBonds([]);
     setValuationItems([]);
     setFiiValuationItems([]);
+    setSheetCatalog({ acoes: [], fiis: [], etfs: [], lastSync: '', errors: {} });
     setEditingTxId(null);
     setEditingDivId(null);
     setEditingBondId(null);
@@ -1569,6 +2046,7 @@ function CarteiraDanilloInner() {
     setSearchTerm('');
     setCloudError('');
     autoSnapDoneRef.current = false;
+    autoSheetSyncDoneRef.current = false;
     wipeAllLocalPortfolioStorage(uidToWipe || activeUidRef.current);
   }, []);
 
@@ -1625,6 +2103,15 @@ function CarteiraDanilloInner() {
           setBonds(safeReadStorage(nextUser.uid, 'bonds', []));
           setValuationItems(safeReadStorage(nextUser.uid, 'valuation', []));
           setFiiValuationItems(safeReadStorage(nextUser.uid, 'fiis_valuation', []));
+          setSheetCatalog(
+            safeReadStorage(nextUser.uid, 'sheet_catalog', {
+              acoes: [],
+              fiis: [],
+              etfs: [],
+              lastSync: '',
+              errors: {}
+            })
+          );
           setAuthLoading(false);
         },
         (err) => {
@@ -1739,6 +2226,20 @@ function CarteiraDanilloInner() {
       }
     });
 
+    bindDoc('sheet_catalog', (data) => {
+      if (data && typeof data === 'object' && Array.isArray(data.acoes)) {
+        const nextCat = {
+          acoes: data.acoes,
+          fiis: Array.isArray(data.fiis) ? data.fiis : [],
+          etfs: Array.isArray(data.etfs) ? data.etfs : [],
+          lastSync: data.lastSync || '',
+          errors: {}
+        };
+        setSheetCatalog(nextCat);
+        safeWriteStorage(uid, 'sheet_catalog', nextCat);
+      }
+    });
+
     return () => {
       unsubs.forEach((fn) => {
         try {
@@ -1829,6 +2330,246 @@ function CarteiraDanilloInner() {
       setAuthLoading(false);
     }
   }, [clearLocalSessionData, showToast]);
+
+  // ============================================================================
+  // SINCRONIZAÇÃO DAS 2 PLANILHAS GOOGLE (AÇÕES 2026 / FIIS APORTES / ETFS)
+  // ============================================================================
+  const syncGoogleSheets = useCallback(
+    async (silent = false, overrideConfig = null) => {
+      const cfg = overrideConfig || settings;
+      setSyncingSheets(true);
+      const errors = {};
+      let nextAcoes = sheetCatalog.acoes;
+      let nextFiis = sheetCatalog.fiis;
+      let nextEtfs = sheetCatalog.etfs;
+
+      const [resAcoes, resFiis, resEtfs] = await Promise.allSettled([
+        fetchGoogleSheetMatrix(cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id, cfg.sheet2AcoesTab || '2026'),
+        fetchGoogleSheetMatrix(cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id, cfg.sheet1FiisTab || 'Aportes'),
+        fetchGoogleSheetMatrix(cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id, cfg.sheet1EtfsTab || 'ETFs')
+      ]);
+
+      if (resAcoes.status === 'fulfilled') {
+        nextAcoes = parseSheetAcoes2026(resAcoes.value);
+      } else {
+        errors.acoes = resAcoes.reason?.message || 'Falha aba 2026';
+      }
+
+      if (resFiis.status === 'fulfilled') {
+        nextFiis = parseSheetFiisAportes(resFiis.value);
+      } else {
+        errors.fiis = resFiis.reason?.message || 'Falha aba Aportes';
+      }
+
+      if (resEtfs.status === 'fulfilled') {
+        nextEtfs = parseSheetEtfs(resEtfs.value);
+      } else {
+        errors.etfs = resEtfs.reason?.message || 'Falha aba ETFs';
+      }
+
+      const okCount = [resAcoes, resFiis, resEtfs].filter((r) => r.status === 'fulfilled').length;
+      const nextCat = {
+        acoes: nextAcoes,
+        fiis: nextFiis,
+        etfs: nextEtfs,
+        lastSync: okCount > 0 ? new Date().toLocaleString('pt-BR') : sheetCatalog.lastSync,
+        errors
+      };
+      setSheetCatalog(nextCat);
+
+      if (okCount > 0 && user) {
+        safeWriteStorage(user.uid, 'sheet_catalog', nextCat);
+        persistDoc('sheet_catalog', {
+          acoes: nextAcoes,
+          fiis: nextFiis,
+          etfs: nextEtfs,
+          lastSync: nextCat.lastSync
+        });
+      }
+
+      setSyncingSheets(false);
+      if (!silent) {
+        if (okCount === 3) {
+          showToast(
+            `Planilhas sincronizadas: ${nextAcoes.length} ações, ${nextFiis.length} FIIs e ${nextEtfs.length} ETFs!`,
+            'success'
+          );
+        } else if (okCount > 0) {
+          showToast(
+            `Sincronização parcial (${okCount}/3). Confira o compartilhamento público das abas com erro.`,
+            'warning'
+          );
+        } else {
+          showToast(
+            'Não foi possível ler as planilhas do Google. Deixe-as como "Qualquer pessoa com o link pode visualizar" ou cole os dados em Importar 2 Planilhas.',
+            'warning'
+          );
+        }
+      }
+      return nextCat;
+    },
+    [settings, sheetCatalog, user, persistDoc, showToast]
+  );
+
+  // Auto-sincroniza silenciosamente 1x após login quando catálogo estiver vazio
+  useEffect(() => {
+    if (!user || settings.autoSyncSheets === false || autoSheetSyncDoneRef.current) return;
+    if (sheetCatalog.acoes.length > 0 && sheetCatalog.fiis.length > 0 && sheetCatalog.etfs.length > 0) {
+      autoSheetSyncDoneRef.current = true;
+      return;
+    }
+    autoSheetSyncDoneRef.current = true;
+    syncGoogleSheets(true);
+  }, [user, settings.autoSyncSheets, sheetCatalog.acoes.length, sheetCatalog.fiis.length, sheetCatalog.etfs.length, syncGoogleSheets]);
+
+  // Helpers de auto-preenchimento por ticker a partir das 2 planilhas
+  const applyStockFromSheet = useCallback(
+    (rawTicker, forceToast = false, catalogOverride = null) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker) return false;
+      const list = (catalogOverride || sheetCatalog).acoes || [];
+      const found = list.find((item) => item.ticker === ticker);
+      if (!found) {
+        if (forceToast) {
+          showToast(`Ticker ${ticker} não encontrado na Planilha 2 (aba ${settings.sheet2AcoesTab || '2026'}).`, 'warning');
+        }
+        return false;
+      }
+      setValForm((prev) => ({
+        ...prev,
+        ticker: found.ticker,
+        cotacao: found.cotacao ? String(found.cotacao) : prev.cotacao,
+        lucroProj: found.lucroProj ? String(found.lucroProj) : prev.lucroProj,
+        papeis: found.papeis ? String(found.papeis) : prev.papeis,
+        payout: found.payout !== '' && found.payout !== undefined ? String(found.payout) : prev.payout,
+        roe: found.roe !== '' && found.roe !== undefined ? String(found.roe) : '',
+        setor: found.setor || prev.setor,
+        dyExigido: found.dyExigido !== '' && found.dyExigido !== undefined ? String(found.dyExigido) : prev.dyExigido
+      }));
+      setStockLookupHint(`Puxado da Planilha 2 (${settings.sheet2AcoesTab || '2026'})`);
+      if (forceToast) {
+        showToast(`${found.ticker} preenchido da Planilha 2!`, 'success');
+      }
+      return true;
+    },
+    [sheetCatalog, settings.sheet2AcoesTab, showToast]
+  );
+
+  const applyFiiFromSheet = useCallback(
+    (rawTicker, forceToast = false, catalogOverride = null) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker) return false;
+      const list = (catalogOverride || sheetCatalog).fiis || [];
+      const found = list.find((item) => item.ticker === ticker);
+      if (!found) {
+        if (forceToast) {
+          showToast(`FII ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1FiisTab || 'Aportes'}).`, 'warning');
+        }
+        return false;
+      }
+      setFiiForm((prev) => ({
+        ...prev,
+        ticker: found.ticker,
+        cotacao: found.cotacao ? String(found.cotacao) : prev.cotacao,
+        divMensalProj: found.divMensalProj ? String(found.divMensalProj) : prev.divMensalProj,
+        dyAlvo: found.dyAlvo !== '' && found.dyAlvo !== undefined ? String(found.dyAlvo) : prev.dyAlvo,
+        pvp: found.pvp !== '' && found.pvp !== undefined ? String(found.pvp) : prev.pvp,
+        segmento: found.segmento || prev.segmento
+      }));
+      setFiiLookupHint(`Puxado da Planilha 1 (${settings.sheet1FiisTab || 'Aportes'})`);
+      if (forceToast) {
+        showToast(`${found.ticker} preenchido da Planilha 1!`, 'success');
+      }
+      return true;
+    },
+    [sheetCatalog, settings.sheet1FiisTab, showToast]
+  );
+
+  const applyEtfPriceFromSheet = useCallback(
+    (idx, rawTicker, forceToast = false) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      const found = (sheetCatalog.etfs || []).find((item) => item.ticker === ticker);
+      if (!found) {
+        if (forceToast) {
+          showToast(`ETF ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1EtfsTab || 'ETFs'}).`, 'warning');
+        }
+        return false;
+      }
+      setSettings((prev) => {
+        const nextEtfs = [...(prev.etfsIntConfig || DEFAULT_ETFS_INT)];
+        nextEtfs[idx] = {
+          ...nextEtfs[idx],
+          ticker: found.ticker,
+          cotacaoUsd: found.cotacaoUsd,
+          dy: found.dy || nextEtfs[idx].dy || 0
+        };
+        return { ...prev, etfsIntConfig: nextEtfs };
+      });
+      if (forceToast) {
+        showToast(`${found.ticker}: US$ ${found.cotacaoUsd.toFixed(2)} puxado da Planilha 1!`, 'success');
+      }
+      return true;
+    },
+    [sheetCatalog.etfs, settings.sheet1EtfsTab, showToast]
+  );
+
+  const handleRefreshExistingStocksFromSheet = async () => {
+    const cat = sheetCatalog.acoes.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
+    if (!cat.acoes.length) return;
+    let updated = 0;
+    const next = valuationItems.map((v) => {
+      const found = cat.acoes.find((s) => s.ticker === v.ticker);
+      if (!found) return v;
+      updated += 1;
+      return {
+        ...v,
+        cotacao: found.cotacao || v.cotacao,
+        lucroProj: found.lucroProj || v.lucroProj,
+        papeis: found.papeis || v.papeis,
+        payout: found.payout !== '' ? found.payout : v.payout,
+        roe: found.roe !== '' ? found.roe : v.roe,
+        setor: found.setor || v.setor
+      };
+    });
+    setValuationItems(next);
+    persistDoc('valuation', { items: next }, `${updated} ação(ões) atualizada(s) pela Planilha 2!`);
+  };
+
+  const handleRefreshExistingFiisFromSheet = async () => {
+    const cat = sheetCatalog.fiis.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
+    if (!cat.fiis.length) return;
+    let updated = 0;
+    const next = fiiValuationItems.map((f) => {
+      const found = cat.fiis.find((s) => s.ticker === f.ticker);
+      if (!found) return f;
+      updated += 1;
+      return {
+        ...f,
+        cotacao: found.cotacao || f.cotacao,
+        divMensalProj: found.divMensalProj || f.divMensalProj,
+        dyAlvo: found.dyAlvo !== '' ? found.dyAlvo : f.dyAlvo,
+        pvp: found.pvp !== '' ? found.pvp : f.pvp,
+        segmento: found.segmento || f.segmento
+      };
+    });
+    setFiiValuationItems(next);
+    persistDoc('fiis_valuation', { items: next }, `${updated} FII(s) atualizado(s) pela Planilha 1!`);
+  };
+
+  const handleRefreshExistingEtfsFromSheet = async () => {
+    const cat = sheetCatalog.etfs.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
+    if (!cat.etfs.length) return;
+    let updated = 0;
+    const nextEtfs = (settings.etfsIntConfig || DEFAULT_ETFS_INT).map((etf) => {
+      const found = cat.etfs.find((e) => e.ticker === etf.ticker);
+      if (!found) return etf;
+      updated += 1;
+      return { ...etf, cotacaoUsd: found.cotacaoUsd, dy: found.dy || etf.dy || 0 };
+    });
+    const nextSettings = { ...settings, etfsIntConfig: nextEtfs };
+    setSettings(nextSettings);
+    persistDoc('settings', nextSettings, `${updated} ETF(s) atualizado(s) em US$ pela Planilha 1!`);
+  };
 
   // ============================================================================
   // INTEGRAÇÕES AO VIVO (USD/BRL, IPCA 12M, PONTE B3)
@@ -1948,10 +2689,33 @@ function CarteiraDanilloInner() {
     [bondRows]
   );
 
+  const totalBondsReservaAllLiquid = useMemo(
+    () => bondRows.filter((b) => b.metrics.isReserva).reduce((acc, b) => acc + b.metrics.valorLiquido, 0),
+    [bondRows]
+  );
+
+  const totalBondsReservaAllCost = useMemo(
+    () => bondRows.filter((b) => b.metrics.isReserva).reduce((acc, b) => acc + safeNum(b.valorAplicado, 0), 0),
+    [bondRows]
+  );
+
+  const totalBondsLpAllLiquid = useMemo(
+    () => bondRows.filter((b) => !b.metrics.isReserva).reduce((acc, b) => acc + b.metrics.valorLiquido, 0),
+    [bondRows]
+  );
+
   const totalBondsLiquid = useMemo(
     () =>
       bondRows
         .filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker)
+        .reduce((acc, b) => acc + b.metrics.valorLiquido, 0),
+    [bondRows, selectedBroker]
+  );
+
+  const totalBondsReservaLiquid = useMemo(
+    () =>
+      bondRows
+        .filter((b) => b.metrics.isReserva && (selectedBroker === 'TODAS' || b.corretora === selectedBroker))
         .reduce((acc, b) => acc + b.metrics.valorLiquido, 0),
     [bondRows, selectedBroker]
   );
@@ -1964,34 +2728,11 @@ function CarteiraDanilloInner() {
     [bondRows, selectedBroker]
   );
 
-  const enrichedAssetsBase = useMemo(() => {
-    const rate = safeNum(settings.usdBrl, 5.75);
-    return assets.map((a) => {
-      const isUsd = a.moeda === 'USD';
-      const mult = isUsd ? rate : 1;
-      const qtd = safeNum(a.qtd, 0);
-      const pm = safeNum(a.pm, 0);
-      const atual = safeNum(a.atual, pm);
-      const custoBRL = qtd * pm * mult;
-      const valorBRL = qtd * atual * mult;
-      const lucroBRL = valorBRL - custoBRL;
-      const rentabPct = custoBRL > 0 ? (lucroBRL / custoBRL) * 100 : 0;
-      const dy = safeNum(a.dy, 0);
-      const rendaAnualBRL = valorBRL * (dy / 100);
-      const teto = safeNum(a.teto, 0);
-      const statusTeto = teto > 0 ? (atual <= teto ? 'COMPRA' : 'ACIMA') : 'SEM_TETO';
-      const margemTetoPct = teto > 0 && atual > 0 ? ((teto - atual) / atual) * 100 : null;
-      return {
-        ...a,
-        isUsd,
-        custoBRL,
-        valorBRL,
-        lucroBRL,
-        rentabPct,
-        rendaAnualBRL,
-        teto,
-        statusTeto,
-        margemTetoPct
+  const filteredBondRows = useMemo(() => {
+    if (bondFilter === 'RESERVA') return bondRows.filter((b) => b.metrics.isReserva);
+    if (bondFilter === 'LONGO_PRAZO') return bondRows.filter((b) => !b.metrics.isReserva);
+    return bondRows;
+  }, [bondRows, bondFilter]);
       };
     });
   }, [assets, settings.usdBrl]);
@@ -2034,19 +2775,28 @@ function CarteiraDanilloInner() {
         (selectedBroker === 'TODAS' || a.corretora === selectedBroker) &&
         (selectedClass === 'TODAS' || a.classe === selectedClass)
     );
-    const includeBonds = selectedClass === 'TODAS' || selectedClass === 'RENDA FIXA';
+    const includeBondsLp = selectedClass === 'TODAS' || selectedClass === 'RENDA FIXA';
+    const includeBondsReserva = selectedClass === 'TODAS' || selectedClass === 'TESOURO RESERVA';
+    const scopedBondVal = bondRows
+      .filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker)
+      .filter((b) => (b.metrics.isReserva ? includeBondsReserva : includeBondsLp))
+      .reduce((s, b) => s + b.metrics.valorLiquido, 0);
+    const scopedBondCost = bondRows
+      .filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker)
+      .filter((b) => (b.metrics.isReserva ? includeBondsReserva : includeBondsLp))
+      .reduce((s, b) => s + safeNum(b.valorAplicado, 0), 0);
     const assetsVal = scopedAssets.reduce((s, a) => s + a.valorBRL, 0);
     const assetsCost = scopedAssets.reduce((s, a) => s + a.custoBRL, 0);
     const rendaAnual = scopedAssets.reduce((s, a) => s + a.rendaAnualBRL, 0);
-    const patrimonio = assetsVal + (includeBonds ? totalBondsLiquid : 0);
-    const investido = assetsCost + (includeBonds ? totalBondsCost : 0);
+    const patrimonio = assetsVal + scopedBondVal;
+    const investido = assetsCost + scopedBondCost;
     const lucro = patrimonio - investido;
     const rentabPct = investido > 0 ? (lucro / investido) * 100 : 0;
     const dyCarteira = assetsVal > 0 ? (rendaAnual / assetsVal) * 100 : 0;
     const abaixoDoTetoCount = scopedAssets.filter((a) => a.statusTeto === 'COMPRA').length;
-    const bondsCount = includeBonds
-      ? bondRows.filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker).length
-      : 0;
+    const bondsCount = bondRows
+      .filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker)
+      .filter((b) => (b.metrics.isReserva ? includeBondsReserva : includeBondsLp)).length;
 
     return {
       patrimonio,
@@ -2060,16 +2810,7 @@ function CarteiraDanilloInner() {
       abaixoDoTetoCount,
       exposicaoUsdBRL: scopedAssets.filter((a) => a.moeda === 'USD').reduce((s, a) => s + a.valorBRL, 0)
     };
-  }, [enrichedAssets, selectedBroker, selectedClass, totalBondsLiquid, totalBondsCost, bondRows]);
-
-  // Tabela filtrada e ordenada
-  const filteredAssets = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    const list = enrichedAssets.filter((a) => {
-      if (selectedBroker !== 'TODAS' && a.corretora !== selectedBroker) return false;
-      if (selectedClass !== 'TODAS' && a.classe !== selectedClass) return false;
-      if (q) {
-        const hay = `${a.ticker} ${a.classe} ${a.corretora} ${a.setor || ''}`.toLowerCase();
+  }, [enrichedAssets, selectedBroker, selectedClass, bondRows]);
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -2158,8 +2899,10 @@ function CarteiraDanilloInner() {
         map.set(a.classe, (map.get(a.classe) || 0) + a.valorBRL);
       });
       if (scopedBonds.length > 0) {
-        const bondSum = scopedBonds.reduce((s, b) => s + b.metrics.valorLiquido, 0);
-        if (bondSum > 0) map.set('RENDA FIXA', (map.get('RENDA FIXA') || 0) + bondSum);
+        const resSum = scopedBonds.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
+        const lpSum = scopedBonds.filter((b) => !b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
+        if (lpSum > 0) map.set('RENDA FIXA', (map.get('RENDA FIXA') || 0) + lpSum);
+        if (resSum > 0) map.set('TESOURO RESERVA', (map.get('TESOURO RESERVA') || 0) + resSum);
       }
       return Array.from(map.entries())
         .filter(([, v]) => v > 0.01)
@@ -2264,6 +3007,11 @@ function CarteiraDanilloInner() {
   const classTargetComparison = useMemo(() => {
     const targets = settings.targets || DEFAULT_TARGETS;
     const total = portfolioAllTotals.total;
+    const tReserva = safeNum(targets['TESOURO RESERVA'], 0);
+    const bondsReservaVal = bondRows.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0) +
+      enrichedAssets.filter((a) => a.classe === 'TESOURO RESERVA').reduce((s, a) => s + a.valorBRL, 0);
+    const bondsLpVal = bondRows.filter((b) => !b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0) +
+      enrichedAssets.filter((a) => a.classe === 'RENDA FIXA').reduce((s, a) => s + a.valorBRL, 0);
     const macro = [
       {
         classe: 'Ações',
@@ -2281,11 +3029,18 @@ function CarteiraDanilloInner() {
         metaPct: safeNum(targets['ETF'], 0) + safeNum(targets['STOCK'], 0) + safeNum(targets['REIT'], 0)
       },
       {
-        classe: 'Renda Fixa',
-        atualVal: bondRows.reduce((s, b) => s + b.metrics.valorLiquido, 0) + enrichedAssets.filter((a) => a.classe === 'RENDA FIXA').reduce((s, a) => s + a.valorBRL, 0),
+        classe: tReserva > 0 ? 'RF / Tesouro' : 'RF + Reserva',
+        atualVal: tReserva > 0 ? bondsLpVal : bondsLpVal + bondsReservaVal,
         metaPct: safeNum(targets['RENDA FIXA'], 0)
       }
     ];
+    if (tReserva > 0) {
+      macro.push({
+        classe: 'Tes. Reserva',
+        atualVal: bondsReservaVal,
+        metaPct: tReserva
+      });
+    }
     if (safeNum(targets['CRIPTO'], 0) > 0 || enrichedAssets.some((a) => a.classe === 'CRIPTO')) {
       macro.push({
         classe: 'Cripto',
@@ -2302,11 +3057,9 @@ function CarteiraDanilloInner() {
 
   /**
    * Planejador completo de Aporte & Rebalanceamento:
-   * - Distribui nas 4 macro-classes (25% Ações / 25% FIIs / 15% ETF Int. / 35% RF — ou por déficit)
-   * - Ações: escolhe até 6 pela Margem de Segurança (1 por setor primeiro, depois repete setor)
-   * - FIIs: distribui nos 6 FIIs com cálculo de cotas inteiras
-   * - ETFs Int.: VOO (60%) / SCHD (40%) com US$, R$ e fração/cotas inteiras
-   * - Sobras vão para Renda Fixa (configurável)
+   * - Filtros totalmente editáveis (sempre incluindo Margem de Segurança do Preço-Teto Projetivo!)
+   * - Ações e FIIs: compra todas igualmente e reaproveita sobras (round-robin) até sobrar o mínimo possível
+   * - Todo o resto (sobra mínima) vai para o aporte do Tesouro Direto
    */
   const aportePlanner = useMemo(() => {
     const aporteTotal = Math.max(0, parseLocaleNumber(aporteInput, 0));
@@ -2317,17 +3070,22 @@ function CarteiraDanilloInner() {
     const tFii = safeNum(targets['FII'], 0);
     const tEtf = safeNum(targets['ETF'], 0) + safeNum(targets['STOCK'], 0) + safeNum(targets['REIT'], 0);
     const tRf = safeNum(targets['RENDA FIXA'], 0);
-    const sumMacro = Math.max(0.01, tAcao + tFii + tEtf + tRf);
+    const tReserva = safeNum(targets['TESOURO RESERVA'], 0);
+    const sumMacro = Math.max(0.01, tAcao + tFii + tEtf + tRf + tReserva);
 
     const curAcao = enrichedAssets.filter((a) => a.classe === 'AÇÃO' || a.classe === 'BDR').reduce((s, a) => s + a.valorBRL, 0);
     const curFii = enrichedAssets.filter((a) => a.classe === 'FII').reduce((s, a) => s + a.valorBRL, 0);
     const curEtf = enrichedAssets.filter((a) => a.classe === 'ETF' || a.classe === 'STOCK' || a.classe === 'REIT').reduce((s, a) => s + a.valorBRL, 0);
-    const curRf = bondRows.reduce((s, b) => s + b.metrics.valorLiquido, 0) + enrichedAssets.filter((a) => a.classe === 'RENDA FIXA').reduce((s, a) => s + a.valorBRL, 0);
+    const curReserva = bondRows.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0) +
+      enrichedAssets.filter((a) => a.classe === 'TESOURO RESERVA').reduce((s, a) => s + a.valorBRL, 0);
+    const curRf = bondRows.filter((b) => !b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0) +
+      enrichedAssets.filter((a) => a.classe === 'RENDA FIXA').reduce((s, a) => s + a.valorBRL, 0);
 
     let budgetAcoes = aporteTotal * (tAcao / sumMacro);
     let budgetFiis = aporteTotal * (tFii / sumMacro);
     let budgetEtf = aporteTotal * (tEtf / sumMacro);
     let budgetRf = aporteTotal * (tRf / sumMacro);
+    let budgetReserva = aporteTotal * (tReserva / sumMacro);
 
     if (aporteMode === 'rebalancear' && portfolioAllTotals.total > 0) {
       const totalAfter = portfolioAllTotals.total + aporteTotal;
@@ -2335,105 +3093,141 @@ function CarteiraDanilloInner() {
       const dF = Math.max(0, totalAfter * (tFii / sumMacro) - curFii);
       const dE = Math.max(0, totalAfter * (tEtf / sumMacro) - curEtf);
       const dR = Math.max(0, totalAfter * (tRf / sumMacro) - curRf);
-      const dSum = dA + dF + dE + dR;
+      const dRes = Math.max(0, totalAfter * (tReserva / sumMacro) - curReserva);
+      const dSum = dA + dF + dE + dR + dRes;
       if (dSum > 0) {
         budgetAcoes = aporteTotal * (dA / dSum);
         budgetFiis = aporteTotal * (dF / dSum);
         budgetEtf = aporteTotal * (dE / dSum);
         budgetRf = aporteTotal * (dR / dSum);
+        budgetReserva = aporteTotal * (dRes / dSum);
       }
     }
 
-    // 1) AÇÕES — ranking por Margem de Segurança (1 por setor -> depois repete)
-    const maxAcoes = Math.max(1, Math.min(12, Math.round(safeNum(settings.maxAcoesAporte, 6))));
-    const criterio = settings.criterioRankingAcoes || 'bazin_proj';
+    // 1) AÇÕES — filtros digitáveis (sempre inclui MS do Preço-Teto Projetivo!)
+    const maxAcoes = Math.max(1, Math.min(20, Math.round(parseLocaleNumber(settings.maxAcoesAporte, 6))));
+    const msMinAcoes =
+      settings.msMinAcoes === '' || settings.msMinAcoes === null || settings.msMinAcoes === undefined
+        ? -999
+        : parseLocaleNumber(settings.msMinAcoes, 0);
+    const hasDyMinAcoes =
+      settings.dyMinAcoes !== '' && settings.dyMinAcoes !== null && settings.dyMinAcoes !== undefined;
+    const dyMinAcoes = hasDyMinAcoes ? parseLocaleNumber(settings.dyMinAcoes, 0) : null;
+    const gordonMinAcoes =
+      settings.gordonMinAcoes !== '' && settings.gordonMinAcoes !== null && settings.gordonMinAcoes !== undefined
+        ? parseLocaleNumber(settings.gordonMinAcoes, safeNum(settings.spreadRealGordon, 6.5))
+        : safeNum(settings.spreadRealGordon, 6.5);
     const exigirGordon = Boolean(settings.exigirGordonNoRanking);
+    const exigirRoe = Boolean(settings.exigirRoeNoRanking);
+    const diversificarSetor = settings.diversificarSetorAcoes !== false;
+    const criterio = settings.criterioRankingAcoes || 'bazin_proj';
 
     const scoredStocks = valuationRows
       .filter((v) => v.cotacao > 0)
       .map((v) => {
+        const msBazin = v.calc.margemBazinPct;
         const margemRank =
-          criterio === 'bazin_mod_gordon'
-            ? v.calc.margemModGordonPct
-            : criterio === 'conservador'
+          criterio === 'conservador'
             ? v.calc.margemConservadoraPct
-            : v.calc.margemBazinPct;
+            : criterio === 'dy_proj'
+            ? v.calc.dyProjPct
+            : criterio === 'gordon_ipca'
+            ? safeNum(v.calc.gordonIpcaSheetPct, -999)
+            : msBazin;
         const tetoRank =
-          criterio === 'bazin_mod_gordon'
-            ? v.calc.tetoModGordon
-            : criterio === 'conservador'
-            ? v.calc.tetoConservador
-            : v.calc.precoTetoBazin;
-        return { ...v, margemRank, tetoRank };
+          criterio === 'conservador' ? v.calc.tetoConservador : v.calc.precoTetoBazin;
+        const passaMs = msBazin >= msMinAcoes;
+        const passaDy = !hasDyMinAcoes || v.calc.dyProjPct >= dyMinAcoes;
+        const passaRoe = !exigirRoe || v.calc.hasRoe;
+        const passaGordon =
+          !exigirGordon ||
+          (!v.calc.hasRoe && !exigirRoe) ||
+          (v.calc.gordonIpcaSheetPct !== null && v.calc.gordonIpcaSheetPct >= gordonMinAcoes);
+        return {
+          ...v,
+          msBazin,
+          margemRank,
+          tetoRank,
+          passaMs,
+          passaDy,
+          passaRoe,
+          passaGordon,
+          weightScore: Math.max(0.5, msBazin)
+        };
       })
       .sort((a, b) => b.margemRank - a.margemRank);
 
-    let eligibleStocks = scoredStocks.filter(
-      (s) => s.margemRank > 0 && (!exigirGordon || s.calc.passaFiltroGordon)
+    const aprovadasMsCount = scoredStocks.filter((s) => s.passaMs).length;
+    const aprovadasDyCount = scoredStocks.filter((s) => s.passaDy).length;
+    const aprovadasGordonCount = scoredStocks.filter((s) => s.passaGordon).length;
+    const eligibleStocks = scoredStocks.filter(
+      (s) => s.passaMs && s.passaDy && s.passaRoe && s.passaGordon
     );
-    let relaxedGordon = false;
-    if (eligibleStocks.length === 0 && exigirGordon) {
-      eligibleStocks = scoredStocks.filter((s) => s.margemRank > 0);
-      relaxedGordon = eligibleStocks.length > 0;
-    }
 
+    const pickedStocks = [];
     const usedSectors = new Set();
     const pickedIds = new Set();
-    const pickedStocks = [];
 
-    // Passo 1: 1 ação de cada setor
-    for (const s of eligibleStocks) {
-      if (pickedStocks.length >= maxAcoes) break;
-      const sectorKey = (s.setor || 'Geral').trim().toLowerCase();
-      if (!usedSectors.has(sectorKey)) {
-        usedSectors.add(sectorKey);
-        pickedIds.add(s.id);
-        pickedStocks.push({ ...s, repeatedSector: false, pickLabel: '1º do setor' });
+    if (diversificarSetor) {
+      // Passo 1: 1 ação de cada setor
+      for (const s of eligibleStocks) {
+        if (pickedStocks.length >= maxAcoes) break;
+        const sectorKey = (s.setor || 'Geral').trim().toLowerCase();
+        if (!usedSectors.has(sectorKey)) {
+          usedSectors.add(sectorKey);
+          pickedIds.add(s.id);
+          pickedStocks.push({ ...s, repeatedSector: false });
+        }
+      }
+      // Passo 2: repete setor apenas se ainda faltar para completar o limite
+      for (const s of eligibleStocks) {
+        if (pickedStocks.length >= maxAcoes) break;
+        if (!pickedIds.has(s.id)) {
+          pickedIds.add(s.id);
+          pickedStocks.push({ ...s, repeatedSector: true });
+        }
+      }
+    } else {
+      for (const s of eligibleStocks.slice(0, maxAcoes)) {
+        pickedStocks.push({ ...s, repeatedSector: false });
       }
     }
-    // Passo 2: repete setores apenas se ainda faltar para completar 6
-    for (const s of eligibleStocks) {
-      if (pickedStocks.length >= maxAcoes) break;
-      if (!pickedIds.has(s.id)) {
-        pickedIds.add(s.id);
-        pickedStocks.push({ ...s, repeatedSector: true, pickLabel: 'Setor repetido' });
-      }
-    }
 
-    const sumMsStocks = pickedStocks.reduce((acc, s) => acc + Math.max(0.1, s.margemRank), 0);
-    const acoesPlan = pickedStocks.map((s) => {
-      const weight =
-        settings.rateioAcoesModo === 'ms' && sumMsStocks > 0
-          ? Math.max(0.1, s.margemRank) / sumMsStocks
-          : 1 / Math.max(1, pickedStocks.length);
-      const alocado = budgetAcoes * weight;
-      const cotas = s.cotacao > 0 ? Math.floor(alocado / s.cotacao) : 0;
-      const gasto = cotas * s.cotacao;
-      return { ...s, weightPct: weight * 100, alocado, cotas, gasto };
-    });
-    const gastoAcoes = acoesPlan.reduce((acc, s) => acc + s.gasto, 0);
-    const sobraAcoes = Math.max(0, budgetAcoes - gastoAcoes);
+    const acoesAlloc = allocateEqualWithLeftover(
+      pickedStocks,
+      budgetAcoes,
+      settings.rateioAcoesModo || 'igual'
+    );
 
-    // 2) FIIs — meus 6 FIIs
-    let poolFiis = fiiValuationRows.filter((f) => f.cotacao > 0);
-    if (settings.rateioFiisModo === 'elegiveis' || settings.rateioFiisModo === 'ms') {
-      const onlyBelow = poolFiis.filter((f) => f.calc.elegivel);
-      if (onlyBelow.length > 0) poolFiis = onlyBelow;
-    }
-    poolFiis = [...poolFiis].sort((a, b) => b.calc.margemPct - a.calc.margemPct).slice(0, 6);
-    const sumMsFiis = poolFiis.reduce((acc, f) => acc + Math.max(0.5, f.calc.margemPct), 0);
-    const fiisPlan = poolFiis.map((f) => {
-      const weight =
-        settings.rateioFiisModo === 'ms' && sumMsFiis > 0
-          ? Math.max(0.5, f.calc.margemPct) / sumMsFiis
-          : 1 / Math.max(1, poolFiis.length);
-      const alocado = budgetFiis * weight;
-      const cotas = f.cotacao > 0 ? Math.floor(alocado / f.cotacao) : 0;
-      const gasto = cotas * f.cotacao;
-      return { ...f, weightPct: weight * 100, alocado, cotas, gasto };
-    });
-    const gastoFiis = fiisPlan.reduce((acc, f) => acc + f.gasto, 0);
-    const sobraFiis = Math.max(0, budgetFiis - gastoFiis);
+    // 2) FIIs — filtros digitáveis + compra igual com reaproveitamento das sobras
+    const maxFiis = Math.max(1, Math.min(20, Math.round(parseLocaleNumber(settings.maxFiisAporte, 6))));
+    const hasMsMinFiis =
+      settings.msMinFiis !== '' && settings.msMinFiis !== null && settings.msMinFiis !== undefined;
+    const msMinFiis = hasMsMinFiis ? parseLocaleNumber(settings.msMinFiis, 0) : null;
+    const hasDyMinFiis =
+      settings.dyMinFiis !== '' && settings.dyMinFiis !== null && settings.dyMinFiis !== undefined;
+    const dyMinFiis = hasDyMinFiis ? parseLocaleNumber(settings.dyMinFiis, 0) : null;
+    const hasPvpMaxFiis =
+      settings.pvpMaxFiis !== '' && settings.pvpMaxFiis !== null && settings.pvpMaxFiis !== undefined;
+    const pvpMaxFiis = hasPvpMaxFiis ? parseLocaleNumber(settings.pvpMaxFiis, 1.5) : null;
+
+    const allFiis = fiiValuationRows.filter((f) => f.cotacao > 0);
+    const eligibleFiis = allFiis
+      .filter((f) => {
+        if (hasMsMinFiis && f.calc.margemPct < msMinFiis) return false;
+        if (hasDyMinFiis && f.calc.dyProjPct < dyMinFiis) return false;
+        if (hasPvpMaxFiis && f.calc.hasPvp && f.calc.pvpVal > pvpMaxFiis) return false;
+        return true;
+      })
+      .sort((a, b) => b.calc.margemPct - a.calc.margemPct)
+      .slice(0, maxFiis)
+      .map((f) => ({ ...f, weightScore: Math.max(0.5, f.calc.margemPct) }));
+
+    const fiisAlloc = allocateEqualWithLeftover(
+      eligibleFiis,
+      budgetFiis,
+      settings.rateioFiisModo || 'igual'
+    );
 
     // 3) ETFs Internacionais — VOO 60% / SCHD 40%
     const etfsConfig =
@@ -2464,26 +3258,32 @@ function CarteiraDanilloInner() {
     const gastoEtf = etfPlan.reduce((acc, e) => acc + e.gastoBrl, 0);
     const sobraEtf = Math.max(0, budgetEtf - gastoEtf);
 
-    const sobrasTotais = sobraAcoes + sobraFiis + sobraEtf;
+    const sobrasTotais = acoesAlloc.sobra + fiisAlloc.sobra + sobraEtf;
     const rfFinal = budgetRf + (settings.sobrasParaRf ? sobrasTotais : 0);
 
     return {
       aporteTotal,
       usdBrl,
       criterio,
-      relaxedGordon,
+      msMinAcoes: msMinAcoes <= -900 ? '' : msMinAcoes,
+      aprovadasMsCount,
+      aprovadasDyCount,
+      aprovadasGordonCount,
       totalElegiveisAcoes: eligibleStocks.length,
       totalMonitoradasAcoes: scoredStocks.length,
+      totalFiisAprovados: eligibleFiis.length,
+      totalMonitoradosFiis: allFiis.length,
       budgetAcoes,
       budgetFiis,
       budgetEtf,
       budgetRf,
-      acoesPlan,
-      gastoAcoes,
-      sobraAcoes,
-      fiisPlan,
-      gastoFiis,
-      sobraFiis,
+      budgetReserva,
+      acoesPlan: acoesAlloc.allocations,
+      gastoAcoes: acoesAlloc.gastoTotal,
+      sobraAcoes: acoesAlloc.sobra,
+      fiisPlan: fiisAlloc.allocations,
+      gastoFiis: fiisAlloc.gastoTotal,
+      sobraFiis: fiisAlloc.sobra,
       etfPlan,
       gastoEtf,
       sobraEtf,
@@ -2492,7 +3292,8 @@ function CarteiraDanilloInner() {
       pctAcao: (tAcao / sumMacro) * 100,
       pctFii: (tFii / sumMacro) * 100,
       pctEtf: (tEtf / sumMacro) * 100,
-      pctRf: (tRf / sumMacro) * 100
+      pctRf: (tRf / sumMacro) * 100,
+      pctReserva: (tReserva / sumMacro) * 100
     };
   }, [
     aporteInput,
@@ -2712,9 +3513,12 @@ function CarteiraDanilloInner() {
         : `${e.cotasInteiras} cota(s)`;
       lines.push(`• ${e.ticker} (${e.ratioPct.toFixed(0)}%): ${qTxt} | ${formatUSD(e.gastoUsd)} (≈ ${formatBRL(e.gastoBrl)})`);
     });
-    lines.push('', `[RENDA FIXA + SOBRAS]: ${formatBRL(aportePlanner.rfFinal)}`);
+    lines.push('', `[TESOURO DIRETO + SOBRAS]: ${formatBRL(aportePlanner.rfFinal)}`);
     if (settings.sobrasParaRf && aportePlanner.sobrasTotais > 0) {
       lines.push(`  (Base ${formatBRL(aportePlanner.budgetRf)} + Sobras ${formatBRL(aportePlanner.sobrasTotais)})`);
+    }
+    if (aportePlanner.budgetReserva > 0) {
+      lines.push(`[TESOURO RESERVA]: ${formatBRL(aportePlanner.budgetReserva)}`);
     }
 
     try {
@@ -2927,10 +3731,12 @@ function CarteiraDanilloInner() {
       showToast('Informe o nome e o valor aplicado do título.', 'warning');
       return;
     }
+    const isReserva = bondForm.tipo === 'RESERVA' || Boolean(bondForm.isReserva);
     const obj = {
       id: editingBondId || generateId('bond'),
       nome,
       tipo: bondForm.tipo,
+      isReserva,
       corretora: bondForm.corretora.trim() || 'XP',
       dataAplicacao: bondForm.dataAplicacao || getTodayISO(),
       vencimento: bondForm.vencimento || '2030-01-01',
@@ -2946,11 +3752,83 @@ function CarteiraDanilloInner() {
     setBondForm({
       nome: '',
       tipo: 'IPCA+',
+      isReserva: false,
       corretora: 'XP',
       dataAplicacao: getTodayISO(),
       vencimento: '2035-05-15',
       valorAplicado: '',
       taxa: '6.5'
+    });
+  };
+
+  const handleSaveValuation = (e) => {
+    e.preventDefault();
+    const ticker = valForm.ticker.trim().toUpperCase();
+    if (!ticker) {
+      showToast('Informe o ticker da empresa.', 'warning');
+      return;
+    }
+    const roeParsed = parseOptionalRatio(valForm.roe);
+    const obj = {
+      id: editingValId || generateId('val'),
+      ticker,
+      setor: valForm.setor.trim() || 'Geral',
+      cotacao: parseLocaleNumber(valForm.cotacao, 0),
+      lucroProj: parseLocaleNumber(valForm.lucroProj, 0),
+      papeis: parseLocaleNumber(valForm.papeis, 1),
+      payout: parseOptionalRatio(valForm.payout) !== '' ? parseOptionalRatio(valForm.payout) : 0.5,
+      roe: roeParsed, // opcional!
+      dyExigido: parseLocaleNumber(valForm.dyExigido, safeNum(settings.dyExigidoBazin, 6.0))
+    };
+    const next = editingValId
+      ? valuationItems.map((v) => (v.id === editingValId ? obj : v))
+      : [...valuationItems, obj];
+    setValuationItems(next);
+    persistDoc('valuation', { items: next }, `${ticker} salvo no Valuation!`);
+    setEditingValId(null);
+    setStockLookupHint('');
+    setValForm({
+      ticker: '',
+      setor: '',
+      cotacao: '',
+      lucroProj: '',
+      papeis: '',
+      payout: '',
+      roe: '',
+      dyExigido: String(settings.dyExigidoBazin || 6)
+    });
+  };
+
+  const handleSaveFiiValuation = (e) => {
+    e.preventDefault();
+    const ticker = fiiForm.ticker.trim().toUpperCase();
+    if (!ticker) {
+      showToast('Informe o ticker do FII.', 'warning');
+      return;
+    }
+    const obj = {
+      id: editingFiiId || generateId('fii'),
+      ticker,
+      segmento: fiiForm.segmento.trim() || 'FII',
+      cotacao: parseLocaleNumber(fiiForm.cotacao, 0),
+      divMensalProj: parseLocaleNumber(fiiForm.divMensalProj, 0),
+      dyAlvo: parseOptionalNumber(fiiForm.dyAlvo), // opcional!
+      pvp: parseOptionalNumber(fiiForm.pvp) // opcional!
+    };
+    const next = editingFiiId
+      ? fiiValuationItems.map((f) => (f.id === editingFiiId ? obj : f))
+      : [...fiiValuationItems, obj];
+    setFiiValuationItems(next);
+    persistDoc('fiis_valuation', { items: next }, `${ticker} salvo nos FIIs!`);
+    setEditingFiiId(null);
+    setFiiLookupHint('');
+    setFiiForm({
+      ticker: '',
+      segmento: '',
+      cotacao: '',
+      divMensalProj: '',
+      dyAlvo: '',
+      pvp: ''
     });
   };
 
@@ -3609,30 +4487,17 @@ function CarteiraDanilloInner() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tendência Recente</div>
-                    <div
-                      className={`text-sm font-bold flex items-center gap-1 mt-0.5 ${
-                        snapshotTrend.status === 'Crescendo'
-                          ? 'text-emerald-400'
-                          : snapshotTrend.status === 'Caindo'
-                          ? 'text-rose-400'
-                          : 'text-sky-300'
-                      }`}
-                    >
-                      {snapshotTrend.status === 'Crescendo' && <TrendingUp className="w-3.5 h-3.5" />}
-                      {snapshotTrend.status === 'Caindo' && <TrendingDown className="w-3.5 h-3.5" />}
-                      {snapshotTrend.status === 'Estável' && <Minus className="w-3.5 h-3.5" />}
-                      {snapshotTrend.status}
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tesouro Reserva</div>
+                    <div className="text-sm font-bold text-sky-300 tabular-nums mt-0.5">
+                      {formatBRL(totalBondsReservaLiquid, maskValues)}
                     </div>
                   </div>
-                  <span className="text-[11px] text-slate-400 tabular-nums">
-                    {formatSignedBRL(snapshotTrend.delta, maskValues)}
-                  </span>
+                  <Shield className="w-4 h-4 text-sky-400/70" />
                 </div>
 
                 <div className="bg-[#0e1525] border border-slate-800/80 rounded-xl px-4 py-3 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tesouro &amp; RF (Líq.)</div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">Tesouro &amp; RF Total (Líq.)</div>
                     <div className="text-sm font-bold text-teal-300 tabular-nums mt-0.5">
                       {formatBRL(totalBondsLiquid, maskValues)}
                     </div>
@@ -3943,42 +4808,22 @@ function CarteiraDanilloInner() {
                   <div>
                     <h3 className="text-base font-bold text-white flex items-center gap-2">
                       <Scale className="w-4 h-4 text-emerald-400" />
-                      Rebalanceamento &amp; Novos Aportes (Cotas a Comprar)
+                      Rebalanceamento &amp; Novos Aportes (Compra Igual + Sobras no Tesouro Direto)
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Seleciona até <strong className="text-slate-200">{settings.maxAcoesAporte || 6} ações</strong> (1 de cada setor e repete só se faltar), seus <strong className="text-slate-200">6 FIIs</strong>, <strong className="text-slate-200">VOO 60% / SCHD 40%</strong> e <strong className="text-slate-200">Renda Fixa + sobras</strong>.
+                      Compra todas igualmente e reaproveita o que sobrar (+1 cota em quem recebeu menos) até sobrar o mínimo possível — <strong className="text-teal-300">todo o resto vai para o Tesouro Direto</strong>.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-700/90 rounded-xl px-3 py-1.5">
-                      <span className="text-[11px] font-semibold text-slate-400">Aporte R$</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={aporteInput}
-                        onChange={(e) => setAporteInput(e.target.value)}
-                        className="w-24 bg-transparent text-sm font-bold text-emerald-400 tabular-nums focus:outline-none"
-                      />
-                    </div>
-                    <select
-                      value={aporteMode}
-                      onChange={(e) => setAporteMode(e.target.value)}
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-xs text-slate-200"
+                    <button
+                      type="button"
+                      onClick={() => syncGoogleSheets(false)}
+                      disabled={syncingSheets}
+                      className="px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 text-xs font-semibold flex items-center gap-1.5 transition"
                     >
-                      <option value="meta_fixa">
-                        Meta Fixa ({aportePlanner.pctAcao.toFixed(0)}/{aportePlanner.pctFii.toFixed(0)}/{aportePlanner.pctEtf.toFixed(0)}/{aportePlanner.pctRf.toFixed(0)})
-                      </option>
-                      <option value="rebalancear">Rebalancear pelo Déficit</option>
-                    </select>
-                    <select
-                      value={settings.criterioRankingAcoes || 'bazin_proj'}
-                      onChange={(e) => setSettings((s) => ({ ...s, criterioRankingAcoes: e.target.value }))}
-                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-xs text-slate-200"
-                    >
-                      <option value="bazin_proj">MS: Bazin Projetivo</option>
-                      <option value="bazin_mod_gordon">MS: Bazin Mod. Gordon</option>
-                      <option value="conservador">MS: Menor (Bazin/Gordon)</option>
-                    </select>
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                      Atualizar Planilhas
+                    </button>
                     <button
                       type="button"
                       onClick={handleCopyAportePlan}
@@ -3990,7 +4835,277 @@ function CarteiraDanilloInner() {
                   </div>
                 </div>
 
-                {/* 4 Macro Cards do Aporte */}
+                {/* Painel Melhorado de Filtros dos Aportes (todos editáveis / digitáveis) */}
+                <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                      <Filter className="w-3.5 h-3.5 text-emerald-400" />
+                      Filtros dos Aportes (digite os valores desejados)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['1000', '1500', '2000', '3000', '5000'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAporteInput(preset)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition ${
+                            aporteInput === preset
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                          }`}
+                        >
+                          R$ {Number(preset).toLocaleString('pt-BR')}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleSaveSettings}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold flex items-center gap-1 transition"
+                      >
+                        <Save className="w-3 h-3" />
+                        Salvar Filtros
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSettings((s) => ({
+                            ...s,
+                            maxAcoesAporte: 6,
+                            msMinAcoes: 0,
+                            dyMinAcoes: '',
+                            gordonMinAcoes: 6.5,
+                            criterioRankingAcoes: 'bazin_proj',
+                            exigirGordonNoRanking: false,
+                            exigirRoeNoRanking: false,
+                            diversificarSetorAcoes: true,
+                            rateioAcoesModo: 'igual',
+                            maxFiisAporte: 6,
+                            msMinFiis: '',
+                            dyMinFiis: '',
+                            pvpMaxFiis: '',
+                            rateioFiisModo: 'igual'
+                          }))
+                        }
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold flex items-center gap-1 transition"
+                        title="Resetar filtros"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Limpar
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Linha 1: Valor, Macro-modo, Ações (MS do Preço-Teto Projetivo obrigatório/editável) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-emerald-400 block mb-1">
+                        Aporte Total (R$)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={aporteInput}
+                        onChange={(e) => setAporteInput(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs font-bold text-emerald-300 tabular-nums focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        Divisão Macro
+                      </label>
+                      <select
+                        value={aporteMode}
+                        onChange={(e) => setAporteMode(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200"
+                      >
+                        <option value="meta_fixa">Meta Fixa (%)</option>
+                        <option value="rebalancear">Rebalancear Déficit</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-emerald-300 block mb-1">
+                        MS Mín. Teto Proj. (%)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.msMinAcoes ?? 0}
+                        onChange={(e) => setSettings((s) => ({ ...s, msMinAcoes: e.target.value }))}
+                        placeholder="Ex.: 0 ou 10"
+                        title="Margem de segurança mínima do Preço-Teto Projetivo (Bazin)"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        Máx. Ações (qtd)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        value={settings.maxAcoesAporte ?? 6}
+                        onChange={(e) => setSettings((s) => ({ ...s, maxAcoesAporte: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        DY Mín. Ações (%)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.dyMinAcoes ?? ''}
+                        onChange={(e) => setSettings((s) => ({ ...s, dyMinAcoes: e.target.value }))}
+                        placeholder="Opcional"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        Gordon IPCA+ Mín. (%)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.gordonMinAcoes ?? ''}
+                        onChange={(e) => setSettings((s) => ({ ...s, gordonMinAcoes: e.target.value }))}
+                        placeholder="Ex.: 6,5"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Linha 2: Ranking, FIIs editáveis */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div className="col-span-2">
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        Ordenar Ações Por
+                      </label>
+                      <select
+                        value={settings.criterioRankingAcoes || 'bazin_proj'}
+                        onChange={(e) => setSettings((s) => ({ ...s, criterioRankingAcoes: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200"
+                      >
+                        <option value="bazin_proj">MS do Preço-Teto Projetivo (Bazin)</option>
+                        <option value="conservador">MS Conservadora (Menor Bazin/Gordon)</option>
+                        <option value="dy_proj">Maior DY Projetado</option>
+                        <option value="gordon_ipca">Maior Gordon IPCA+</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-sky-400 block mb-1">
+                        Máx. FIIs (qtd)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        value={settings.maxFiisAporte ?? 6}
+                        onChange={(e) => setSettings((s) => ({ ...s, maxFiisAporte: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        MS Mín. FIIs (%)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.msMinFiis ?? ''}
+                        onChange={(e) => setSettings((s) => ({ ...s, msMinFiis: e.target.value }))}
+                        placeholder="Vazio = todos"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        DY Mín. FIIs (%)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.dyMinFiis ?? ''}
+                        onChange={(e) => setSettings((s) => ({ ...s, dyMinFiis: e.target.value }))}
+                        placeholder="Opcional"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
+                        P/VP Máx. FIIs
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={settings.pvpMaxFiis ?? ''}
+                        onChange={(e) => setSettings((s) => ({ ...s, pvpMaxFiis: e.target.value }))}
+                        placeholder="Opcional (ex.: 1,05)"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Controles rápidos */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-300 pt-1 border-t border-slate-800/80">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settings.diversificarSetorAcoes !== false}
+                        onChange={(e) => setSettings((s) => ({ ...s, diversificarSetorAcoes: e.target.checked }))}
+                        className="rounded accent-emerald-500"
+                      />
+                      1 ação por setor primeiro
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.exigirGordonNoRanking)}
+                        onChange={(e) => setSettings((s) => ({ ...s, exigirGordonNoRanking: e.target.checked }))}
+                        className="rounded accent-violet-500"
+                      />
+                      Exigir filtro Gordon IPCA+
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.exigirRoeNoRanking)}
+                        onChange={(e) => setSettings((s) => ({ ...s, exigirRoeNoRanking: e.target.checked }))}
+                        className="rounded accent-amber-500"
+                      />
+                      Exigir ROE preenchido
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.sobrasParaRf)}
+                        onChange={(e) => setSettings((s) => ({ ...s, sobrasParaRf: e.target.checked }))}
+                        className="rounded accent-teal-500"
+                      />
+                      Resto p/ Tesouro Direto
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.etfsIntFracionado)}
+                        onChange={(e) => setSettings((s) => ({ ...s, etfsIntFracionado: e.target.checked }))}
+                        className="rounded accent-amber-500"
+                      />
+                      ETF fracionado
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('valuation')}
+                      className="ml-auto text-xs font-semibold text-violet-300 hover:text-violet-200 underline"
+                    >
+                      Editar Ações / FIIs / ETFs →
+                    </button>
+                  </div>
+                </div>
+
+                {/* Macro Cards do Aporte */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="rounded-xl bg-slate-950/60 border border-emerald-500/25 p-3.5">
                     <div className="text-[10px] font-semibold uppercase text-emerald-400">
@@ -4000,7 +5115,7 @@ function CarteiraDanilloInner() {
                       {formatBRL(aportePlanner.budgetAcoes, maskValues)}
                     </div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      Sobra: {formatBRL(aportePlanner.sobraAcoes, maskValues)}
+                      Gasto {formatBRL(aportePlanner.gastoAcoes, maskValues)} • Sobra {formatBRL(aportePlanner.sobraAcoes, maskValues)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950/60 border border-sky-500/25 p-3.5">
@@ -4011,7 +5126,7 @@ function CarteiraDanilloInner() {
                       {formatBRL(aportePlanner.budgetFiis, maskValues)}
                     </div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      Sobra: {formatBRL(aportePlanner.sobraFiis, maskValues)}
+                      Gasto {formatBRL(aportePlanner.gastoFiis, maskValues)} • Sobra {formatBRL(aportePlanner.sobraFiis, maskValues)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950/60 border border-amber-500/25 p-3.5">
@@ -4022,12 +5137,12 @@ function CarteiraDanilloInner() {
                       {formatBRL(aportePlanner.budgetEtf, maskValues)}
                     </div>
                     <div className="text-[10px] text-amber-200/80 mt-0.5 tabular-nums">
-                      ≈ {formatUSD(aportePlanner.budgetEtf / aportePlanner.usdBrl, maskValues)}
+                      ≈ {formatUSD(aportePlanner.budgetEtf / aportePlanner.usdBrl, maskValues)} • Sobra {formatBRL(aportePlanner.sobraEtf, maskValues)}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950/60 border border-teal-500/25 p-3.5">
                     <div className="text-[10px] font-semibold uppercase text-teal-400">
-                      Renda Fixa + Sobras
+                      Tesouro Direto + Sobras
                     </div>
                     <div className="text-lg font-bold text-teal-300 tabular-nums mt-0.5">
                       {formatBRL(aportePlanner.rfFinal, maskValues)}
@@ -4037,54 +5152,17 @@ function CarteiraDanilloInner() {
                       {settings.sobrasParaRf && aportePlanner.sobrasTotais > 0.01
                         ? ` + ${formatBRL(aportePlanner.sobrasTotais, maskValues)}`
                         : ''}
+                      {aportePlanner.budgetReserva > 0 && ` • Reserva ${formatBRL(aportePlanner.budgetReserva, maskValues)}`}
                     </div>
                   </div>
-                </div>
-
-                {/* Controles rápidos de regra */}
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.exigirGordonNoRanking)}
-                      onChange={(e) => setSettings((s) => ({ ...s, exigirGordonNoRanking: e.target.checked }))}
-                      className="rounded accent-violet-500"
-                    />
-                    Exigir filtro Gordon IPCA+ (≥ {safeNum(settings.spreadRealGordon, 6.5).toFixed(1)}%)
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.sobrasParaRf)}
-                      onChange={(e) => setSettings((s) => ({ ...s, sobrasParaRf: e.target.checked }))}
-                      className="rounded accent-teal-500"
-                    />
-                    Somar sobras em Renda Fixa
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.etfsIntFracionado)}
-                      onChange={(e) => setSettings((s) => ({ ...s, etfsIntFracionado: e.target.checked }))}
-                      className="rounded accent-amber-500"
-                    />
-                    ETF em fração (Nomad/Avenue)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('valuation')}
-                    className="ml-auto text-xs font-semibold text-violet-300 hover:text-violet-200 underline"
-                  >
-                    Editar 12 Ações / 6 FIIs / VOO-SCHD →
-                  </button>
                 </div>
 
                 {/* Tabelas de Compras Sugeridas */}
                 {valuationItems.length === 0 && fiiValuationItems.length === 0 ? (
                   <div className="rounded-xl bg-slate-950/60 border border-dashed border-slate-700 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="text-xs text-slate-400">
-                      <strong className="text-white block mb-0.5">Cadastre ou cole suas 2 planilhas (Ações e FIIs)</strong>
-                      Sem ativos monitorados ainda, clique ao lado para carregar 12 ações e 6 FIIs modelo editáveis ou vá em Valuation &amp; Gordon → Importar 2 Planilhas.
+                      <strong className="text-white block mb-0.5">Adicione ações e FIIs (auto-preenchido pelas suas planilhas Google)</strong>
+                      Vá em Valuation &amp; Gordon e digite os tickers para puxar direto da Planilha 2 (aba 2026) e Planilha 1 (abas Aportes/ETFs).
                     </div>
                     <button
                       type="button"
@@ -4096,16 +5174,25 @@ function CarteiraDanilloInner() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                    {/* Tabela Ações (até 6) */}
+                    {/* Tabela Ações */}
                     <div className="xl:col-span-6 rounded-xl border border-slate-800 bg-slate-950/40 overflow-hidden">
-                      <div className="px-3.5 py-2.5 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
+                      <div className="px-3.5 py-2.5 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-emerald-300">
-                          Ações Selecionadas ({aportePlanner.acoesPlan.length}/{settings.maxAcoesAporte || 6})
+                          Ações ({aportePlanner.acoesPlan.length}/{settings.maxAcoesAporte || 6})
                         </span>
-                        <span className="text-[10px] text-slate-400">
-                          {aportePlanner.totalElegiveisAcoes} elegível(is) de {aportePlanner.totalMonitoradasAcoes}
-                          {aportePlanner.relaxedGordon && ' • filtro Gordon relaxado'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-slate-400">
+                            {aportePlanner.aprovadasMsCount} passam MS • {aportePlanner.totalElegiveisAcoes}/{aportePlanner.totalMonitoradasAcoes} elegíveis
+                          </span>
+                          <select
+                            value={settings.rateioAcoesModo || 'igual'}
+                            onChange={(e) => setSettings((s) => ({ ...s, rateioAcoesModo: e.target.value }))}
+                            className="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-0.5 text-[10px] text-slate-300"
+                          >
+                            <option value="igual">Igual + Sobras</option>
+                            <option value="ms">Ponderar MS</option>
+                          </select>
+                        </div>
                       </div>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs min-w-[460px]">
@@ -4113,7 +5200,7 @@ function CarteiraDanilloInner() {
                             <tr>
                               <th className="px-3 py-2">Ticker / Setor</th>
                               <th className="px-3 py-2 text-right">Cot. / Teto</th>
-                              <th className="px-3 py-2 text-right">MS</th>
+                              <th className="px-3 py-2 text-right">MS Teto</th>
                               <th className="px-3 py-2 text-right">Cotas</th>
                               <th className="px-3 py-2 text-right">Comprar</th>
                             </tr>
@@ -4122,7 +5209,7 @@ function CarteiraDanilloInner() {
                             {aportePlanner.acoesPlan.length === 0 ? (
                               <tr>
                                 <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
-                                  Nenhuma ação abaixo do preço-teto selecionado.
+                                  Nenhuma ação passou nos filtros atuais (tente reduzir a MS Mín. do Teto Projetivo).
                                 </td>
                               </tr>
                             ) : (
@@ -4136,6 +5223,11 @@ function CarteiraDanilloInner() {
                                           2º+ setor
                                         </span>
                                       )}
+                                      {!s.calc.hasRoe && (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                                          sem ROE
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="text-[10px] text-slate-400">{s.setor}</div>
                                   </td>
@@ -4144,10 +5236,13 @@ function CarteiraDanilloInner() {
                                     <div className="text-[10px] text-emerald-400">{formatBRL(s.tetoRank)}</div>
                                   </td>
                                   <td className="px-3 py-2 text-right tabular-nums text-emerald-300 font-semibold">
-                                    {formatPct(s.margemRank)}
+                                    {formatPct(s.msBazin)}
                                   </td>
-                                  <td className="px-3 py-2 text-right tabular-nums font-bold text-white">
-                                    {s.cotas}
+                                  <td className="px-3 py-2 text-right tabular-nums">
+                                    <div className="font-bold text-white">{s.cotas}</div>
+                                    {s.cotasExtras > 0 && (
+                                      <div className="text-[9px] text-emerald-400">+{s.cotasExtras} sobra</div>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2 text-right tabular-nums font-semibold text-emerald-300">
                                     {formatBRL(s.gasto, maskValues)}
@@ -4160,22 +5255,26 @@ function CarteiraDanilloInner() {
                       </div>
                     </div>
 
-                    {/* Tabela FIIs (6) + ETFs Int (VOO/SCHD) */}
+                    {/* Tabela FIIs + ETFs Int (VOO/SCHD) */}
                     <div className="xl:col-span-6 space-y-4">
                       <div className="rounded-xl border border-slate-800 bg-slate-950/40 overflow-hidden">
-                        <div className="px-3.5 py-2.5 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between">
+                        <div className="px-3.5 py-2.5 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-sky-300">
-                            Meus FIIs ({aportePlanner.fiisPlan.length}/6)
+                            FIIs ({aportePlanner.fiisPlan.length}/{settings.maxFiisAporte || 6})
                           </span>
-                          <select
-                            value={settings.rateioFiisModo || 'todos'}
-                            onChange={(e) => setSettings((s) => ({ ...s, rateioFiisModo: e.target.value }))}
-                            className="bg-slate-900 border border-slate-700 rounded-md px-2 py-0.5 text-[10px] text-slate-300"
-                          >
-                            <option value="todos">Todos igualmente</option>
-                            <option value="elegiveis">Só abaixo do teto</option>
-                            <option value="ms">Ponderar por MS</option>
-                          </select>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-slate-400">
+                              {aportePlanner.totalFiisAprovados}/{aportePlanner.totalMonitoradosFiis} aprovados
+                            </span>
+                            <select
+                              value={settings.rateioFiisModo || 'igual'}
+                              onChange={(e) => setSettings((s) => ({ ...s, rateioFiisModo: e.target.value }))}
+                              className="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-0.5 text-[10px] text-slate-300"
+                            >
+                              <option value="igual">Igual + Sobras</option>
+                              <option value="ms">Ponderar MS</option>
+                            </select>
+                          </div>
                         </div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-left text-xs min-w-[420px]">
@@ -4192,7 +5291,7 @@ function CarteiraDanilloInner() {
                               {aportePlanner.fiisPlan.length === 0 ? (
                                 <tr>
                                   <td colSpan={5} className="px-3 py-5 text-center text-slate-500">
-                                    Nenhum FII cadastrado na aba Valuation &amp; Gordon → FIIs.
+                                    Nenhum FII passou nos filtros ou foi cadastrado em Valuation &amp; Gordon → FIIs.
                                   </td>
                                 </tr>
                               ) : (
@@ -4205,14 +5304,17 @@ function CarteiraDanilloInner() {
                                     <td className="px-3 py-1.5 text-right tabular-nums">
                                       <div className="text-slate-200">{formatBRL(f.cotacao)}</div>
                                       <div className={`text-[10px] ${f.calc.elegivel ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                        {formatBRL(f.calc.precoTeto)}
+                                        {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
                                       </div>
                                     </td>
                                     <td className="px-3 py-1.5 text-right tabular-nums text-amber-300">
                                       {f.calc.dyProjPct.toFixed(1)}%
                                     </td>
-                                    <td className="px-3 py-1.5 text-right tabular-nums font-bold text-white">
-                                      {f.cotas}
+                                    <td className="px-3 py-1.5 text-right tabular-nums">
+                                      <div className="font-bold text-white">{f.cotas}</div>
+                                      {f.cotasExtras > 0 && (
+                                        <div className="text-[9px] text-sky-400">+{f.cotasExtras} sobra</div>
+                                      )}
                                     </td>
                                     <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-sky-300">
                                       {formatBRL(f.gasto, maskValues)}
@@ -4440,23 +5542,32 @@ function CarteiraDanilloInner() {
           )}
 
           {/* ============================================================== */}
-          {/* ABA 2: TESOURO DIRETO & RENDA FIXA (COM IR REGRESSIVO)         */}
+          {/* ABA 2: TESOURO DIRETO, TESOURO RESERVA & RENDA FIXA            */}
           {/* ============================================================== */}
           {activeTab === 'tesouro' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <KpiCard
                   title="Total Aplicado (RF)"
                   value={formatBRL(totalBondsAllCost, maskValues)}
                   subtitle={`${bonds.length} título(s) cadastrado(s)`}
                   icon={Briefcase}
+                  accentClass="text-slate-300"
+                  glowClass="from-slate-500/15"
+                />
+                <KpiCard
+                  title="Tesouro Reserva (Líq.)"
+                  value={formatBRL(totalBondsReservaAllLiquid, maskValues)}
+                  subtitle={`Emergência • Aplicado ${formatBRL(totalBondsReservaAllCost, maskValues)}`}
+                  icon={Shield}
+                  valueClass="text-sky-300"
                   accentClass="text-sky-400"
                   glowClass="from-sky-500/15"
                 />
                 <KpiCard
-                  title="Valor Líquido Estimado"
-                  value={formatBRL(totalBondsAllLiquid, maskValues)}
-                  subtitle="Já descontando tabela regressiva de IR (LCI/LCA isento)"
+                  title="Tesouro & RF Longo Prazo"
+                  value={formatBRL(totalBondsLpAllLiquid, maskValues)}
+                  subtitle="Líquido já descontando IR regressivo"
                   icon={Landmark}
                   valueClass="text-teal-300"
                   accentClass="text-teal-400"
@@ -4482,7 +5593,7 @@ function CarteiraDanilloInner() {
                   className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
                 >
                   <h3 className="text-sm font-bold text-white">
-                    {editingBondId ? 'Editar Título de Renda Fixa' : 'Adicionar Título (Tesouro / CDB / LCI)'}
+                    {editingBondId ? 'Editar Título de Renda Fixa' : 'Adicionar Título (Tesouro Reserva / IPCA+ / CDB)'}
                   </h3>
                   <div className="space-y-2.5">
                     <div>
@@ -4492,18 +5603,26 @@ function CarteiraDanilloInner() {
                         required
                         value={bondForm.nome}
                         onChange={(e) => setBondForm((f) => ({ ...f, nome: e.target.value }))}
-                        placeholder="Ex.: Tesouro IPCA+ 2035"
+                        placeholder="Ex.: Tesouro Reserva (Selic) ou IPCA+ 2035"
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Indexador</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Indexador / Tipo</label>
                         <select
                           value={bondForm.tipo}
-                          onChange={(e) => setBondForm((f) => ({ ...f, tipo: e.target.value }))}
+                          onChange={(e) => {
+                            const nextTipo = e.target.value;
+                            setBondForm((f) => ({
+                              ...f,
+                              tipo: nextTipo,
+                              isReserva: nextTipo === 'RESERVA' ? true : f.isReserva
+                            }));
+                          }}
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                         >
+                          <option value="RESERVA">TESOURO RESERVA (Selic)</option>
                           <option value="IPCA+">IPCA+</option>
                           <option value="SELIC">SELIC</option>
                           <option value="PREFIXADO">PREFIXADO</option>
@@ -4558,11 +5677,20 @@ function CarteiraDanilloInner() {
                           inputMode="decimal"
                           value={bondForm.taxa}
                           onChange={(e) => setBondForm((f) => ({ ...f, taxa: e.target.value }))}
-                          placeholder="6,5 ou 100"
+                          placeholder="0,10 ou 6,5"
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                         />
                       </div>
                     </div>
+                    <label className="flex items-center gap-2 text-xs text-sky-200 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={bondForm.tipo === 'RESERVA' || Boolean(bondForm.isReserva)}
+                        onChange={(e) => setBondForm((f) => ({ ...f, isReserva: e.target.checked }))}
+                        className="rounded accent-sky-500"
+                      />
+                      Separar como Tesouro Reserva (Reserva de Emergência)
+                    </label>
                   </div>
                   <div className="flex gap-2 pt-1">
                     <button
@@ -4579,6 +5707,7 @@ function CarteiraDanilloInner() {
                           setBondForm({
                             nome: '',
                             tipo: 'IPCA+',
+                            isReserva: false,
                             corretora: 'XP',
                             dataAplicacao: getTodayISO(),
                             vencimento: '2035-05-15',
@@ -4594,102 +5723,135 @@ function CarteiraDanilloInner() {
                   </div>
                 </form>
 
-                <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-x-auto">
-                  <table className="w-full text-left text-xs min-w-[700px]">
-                    <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
-                      <tr>
-                        <th className="px-4 py-3">Título</th>
-                        <th className="px-4 py-3 text-right">Dias Úteis</th>
-                        <th className="px-4 py-3 text-right">Aplicado</th>
-                        <th className="px-4 py-3 text-right">IR Estimado</th>
-                        <th className="px-4 py-3 text-right">Líquido</th>
-                        <th className="px-4 py-3 text-right">Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {bondRows.length === 0 ? (
+                <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-hidden">
+                  <div className="px-4 py-3 bg-slate-950/50 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">Títulos Cadastrados</span>
+                    <div className="flex gap-1.5">
+                      {[
+                        { id: 'TODOS', label: 'Todos' },
+                        { id: 'RESERVA', label: 'Tesouro Reserva' },
+                        { id: 'LONGO_PRAZO', label: 'Longo Prazo' }
+                      ].map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          onClick={() => setBondFilter(flt.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                            bondFilter === flt.id
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                              : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'
+                          }`}
+                        >
+                          {flt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs min-w-[700px]">
+                      <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
                         <tr>
-                          <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                            Nenhum título cadastrado ainda. Use o formulário ao lado para incluir Tesouro, CDB ou LCI/LCA.
-                          </td>
+                          <th className="px-4 py-3">Título</th>
+                          <th className="px-4 py-3 text-right">Dias Úteis</th>
+                          <th className="px-4 py-3 text-right">Aplicado</th>
+                          <th className="px-4 py-3 text-right">IR Estimado</th>
+                          <th className="px-4 py-3 text-right">Líquido</th>
+                          <th className="px-4 py-3 text-right">Ações</th>
                         </tr>
-                      ) : (
-                        bondRows.map((b) => (
-                          <tr key={b.id} className="hover:bg-slate-800/30">
-                            <td className="px-4 py-3">
-                              <div className="font-bold text-white flex items-center gap-1.5">
-                                {b.nome}
-                                {b.metrics.isentoIR && (
-                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                    ISENTO IR
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                {b.tipo} ({b.taxa}%) • {b.corretora} • Venc.: {formatDateBR(b.vencimento)}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-slate-300">
-                              <div>{b.metrics.diasUteis} du</div>
-                              <div className="text-[10px] text-slate-500">{b.metrics.diasCorridos} dc</div>
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-slate-300">
-                              {formatBRL(b.valorAplicado, maskValues)}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              {b.metrics.isentoIR ? (
-                                <span className="text-emerald-400 font-semibold">0%</span>
-                              ) : (
-                                <div>
-                                  <div className="text-amber-300">{formatBRL(b.metrics.valorIR, maskValues)}</div>
-                                  <div className="text-[10px] text-slate-500">{b.metrics.aliquotaIRPct.toFixed(1)}%</div>
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              <div className="font-bold text-teal-300">{formatBRL(b.metrics.valorLiquido, maskValues)}</div>
-                              <div className="text-[10px] text-emerald-400">{formatPct(b.metrics.rentabLiquidaPct)}</div>
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingBondId(b.id);
-                                    setBondForm({
-                                      nome: b.nome,
-                                      tipo: b.tipo,
-                                      corretora: b.corretora,
-                                      dataAplicacao: b.dataAplicacao,
-                                      vencimento: b.vencimento,
-                                      valorAplicado: String(b.valorAplicado),
-                                      taxa: String(b.taxa)
-                                    });
-                                  }}
-                                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
-                                  title="Editar título"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = bonds.filter((x) => x.id !== b.id);
-                                    setBonds(next);
-                                    persistDoc('bonds', { items: next }, 'Título removido.');
-                                  }}
-                                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                  title="Excluir título"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {filteredBondRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                              Nenhum título encontrado para este filtro. Use o formulário ao lado para adicionar Tesouro Reserva, IPCA+, CDB ou LCI/LCA.
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          filteredBondRows.map((b) => (
+                            <tr key={b.id} className="hover:bg-slate-800/30">
+                              <td className="px-4 py-3">
+                                <div className="font-bold text-white flex flex-wrap items-center gap-1.5">
+                                  {b.nome}
+                                  {b.metrics.isReserva && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                      RESERVA
+                                    </span>
+                                  )}
+                                  {b.metrics.isentoIR && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                      ISENTO IR
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400">
+                                  {b.tipo} ({b.taxa}%) • {b.corretora} • Venc.: {formatDateBR(b.vencimento)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                                <div>{b.metrics.diasUteis} du</div>
+                                <div className="text-[10px] text-slate-500">{b.metrics.diasCorridos} dc</div>
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums text-slate-300">
+                                {formatBRL(b.valorAplicado, maskValues)}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums">
+                                {b.metrics.isentoIR ? (
+                                  <span className="text-emerald-400 font-semibold">0%</span>
+                                ) : (
+                                  <div>
+                                    <div className="text-amber-300">{formatBRL(b.metrics.valorIR, maskValues)}</div>
+                                    <div className="text-[10px] text-slate-500">{b.metrics.aliquotaIRPct.toFixed(1)}%</div>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums">
+                                <div className={`font-bold ${b.metrics.isReserva ? 'text-sky-300' : 'text-teal-300'}`}>
+                                  {formatBRL(b.metrics.valorLiquido, maskValues)}
+                                </div>
+                                <div className="text-[10px] text-emerald-400">{formatPct(b.metrics.rentabLiquidaPct)}</div>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingBondId(b.id);
+                                      setBondForm({
+                                        nome: b.nome,
+                                        tipo: b.tipo,
+                                        isReserva: Boolean(b.metrics.isReserva),
+                                        corretora: b.corretora,
+                                        dataAplicacao: b.dataAplicacao,
+                                        vencimento: b.vencimento,
+                                        valorAplicado: String(b.valorAplicado),
+                                        taxa: String(b.taxa)
+                                      });
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                                    title="Editar título"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = bonds.filter((x) => x.id !== b.id);
+                                      setBonds(next);
+                                      persistDoc('bonds', { items: next }, 'Título removido.');
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+                                    title="Excluir título"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
@@ -4700,14 +5862,14 @@ function CarteiraDanilloInner() {
           {/* ============================================================== */}
           {activeTab === 'valuation' && (
             <div className="space-y-5">
-              {/* Barra de Sub-abas */}
+              {/* Barra de Sub-abas + Botão de Sincronização das 2 Planilhas */}
               <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-3">
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     { id: 'acoes', label: `Ações (${valuationItems.length})`, icon: TrendingUp },
                     { id: 'fiis', label: `FIIs (${fiiValuationItems.length})`, icon: Building2 },
-                    { id: 'etfs', label: 'ETFs Int. (VOO/SCHD)', icon: Globe },
-                    { id: 'importar', label: 'Importar 2 Planilhas', icon: Upload }
+                    { id: 'etfs', label: 'ETFs Int.', icon: Globe },
+                    { id: 'importar', label: 'Planilhas Google / CSV', icon: Link2 }
                   ].map((tab) => {
                     const Icon = tab.icon;
                     const active = valuationSubTab === tab.id;
@@ -4728,58 +5890,108 @@ function CarteiraDanilloInner() {
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleLoadPlanilhasModelo}
-                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-300 transition"
-                >
-                  Carregar 12 Ações &amp; 6 FIIs Modelo
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    Catálogo: <strong className="text-emerald-300">{sheetCatalog.acoes.length}</strong> ações •{' '}
+                    <strong className="text-sky-300">{sheetCatalog.fiis.length}</strong> FIIs •{' '}
+                    <strong className="text-amber-300">{sheetCatalog.etfs.length}</strong> ETFs
+                    {sheetCatalog.lastSync ? ` (${sheetCatalog.lastSync})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => syncGoogleSheets(false)}
+                    disabled={syncingSheets}
+                    className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                    {syncingSheets ? 'Lendo...' : 'Sincronizar Planilhas'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLoadPlanilhasModelo}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-300 transition"
+                  >
+                    Modelo 12/6
+                  </button>
+                </div>
               </div>
 
               {/* SUB-ABA 1: AÇÕES */}
               {valuationSubTab === 'acoes' && (
                 <div className="space-y-5">
-                  <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-1 max-w-2xl">
-                      <h3 className="text-sm font-bold text-violet-300 flex items-center gap-2">
-                        <Calculator className="w-4 h-4" />
-                        Teto Projetivo Bazin + Gordon IPCA+ (Planilha 1)
-                      </h3>
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        Exibe lado a lado: <strong className="text-emerald-300">Bazin Projetivo</strong> (<code className="text-emerald-200">DPA_proj ÷ DY</code>), <strong className="text-amber-300">Gordon IPCA+ (planilha)</strong> (<code className="text-amber-200">(1+DY)×(1+g_real)−1</code>), <strong className="text-violet-300">Gordon Real (DDM corrigido)</strong> e <strong className="text-sky-300">Bazin Mod. Gordon</strong>.
-                      </p>
+                  {/* Explicação Simples & Clara dos 3 Métodos (lado a lado, SEM Gordon Mod.) */}
+                  <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-bold text-violet-300 flex items-center gap-2">
+                          <HelpCircle className="w-4 h-4" />
+                          Como ler os 3 cálculos lado a lado (em linguagem simples)
+                        </h3>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          O <strong className="text-emerald-300">Preço-Teto Bazin Projetivo</strong> é quem decide a Margem de Segurança nos filtros de Aportes. Os cálculos de Gordon dependem do ROE (que é opcional).
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2.5 shrink-0">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">DY Bazin (%)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={settings.dyExigidoBazin}
+                            onChange={(e) => setSettings((s) => ({ ...s, dyExigidoBazin: safeNum(e.target.value, 6) }))}
+                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">k Real (%)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={settings.spreadRealGordon}
+                            onChange={(e) => setSettings((s) => ({ ...s, spreadRealGordon: safeNum(e.target.value, 6.5) }))}
+                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Teto g (%)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={settings.maxGRealGordon}
+                            onChange={(e) => setSettings((s) => ({ ...s, maxGRealGordon: safeNum(e.target.value, 3) }))}
+                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2.5 shrink-0">
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">DY Bazin (%)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={settings.dyExigidoBazin}
-                          onChange={(e) => setSettings((s) => ({ ...s, dyExigidoBazin: safeNum(e.target.value, 6) }))}
-                          className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div className="rounded-xl bg-slate-950/70 border border-emerald-500/25 p-3.5 space-y-1">
+                        <div className="font-bold text-emerald-300">1. Bazin Projetivo (em R$)</div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          É o <strong>preço máximo</strong> que você deveria pagar para receber pelo menos o seu DY alvo (ex.: 6% ao ano) em dividendos. Se a cotação estiver abaixo dele, está barata (Margem de Segurança positiva).
+                        </p>
+                        <div className="text-[10px] text-emerald-400/90 font-mono">
+                          Conta: Dividendo por ação ÷ DY mínimo
+                        </div>
                       </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">k Real (%)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={settings.spreadRealGordon}
-                          onChange={(e) => setSettings((s) => ({ ...s, spreadRealGordon: safeNum(e.target.value, 6.5) }))}
-                          className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
+                      <div className="rounded-xl bg-slate-950/70 border border-amber-500/25 p-3.5 space-y-1">
+                        <div className="font-bold text-amber-300">2. Gordon IPCA+ da Planilha (em %)</div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          Mostra o <strong>retorno estimado acima da inflação (IPCA)</strong> por ano, somando o dividendo que cai na conta com o crescimento da empresa. <em>(Opcional: precisa do ROE preenchido.)</em>
+                        </p>
+                        <div className="text-[10px] text-amber-400/90 font-mono">
+                          Conta: (1 + DY) × (1 + cresc. real) − 1
+                        </div>
                       </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Teto g (%)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={settings.maxGRealGordon}
-                          onChange={(e) => setSettings((s) => ({ ...s, maxGRealGordon: safeNum(e.target.value, 3) }))}
-                          className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
+                      <div className="rounded-xl bg-slate-950/70 border border-violet-500/25 p-3.5 space-y-1">
+                        <div className="font-bold text-violet-300">3. Gordon Real — DDM (em R$)</div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          Estima <strong>quanto a ação vale hoje</strong> olhando para os dividendos futuros crescendo acima da inflação (com trava de segurança no crescimento para não exagerar). <em>(Opcional: precisa do ROE.)</em>
+                        </p>
+                        <div className="text-[10px] text-violet-400/90 font-mono">
+                          Conta: DPA × (1 + g) ÷ (juros reais − g)
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -4789,26 +6001,71 @@ function CarteiraDanilloInner() {
                       onSubmit={handleSaveValuation}
                       className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
                     >
-                      <h3 className="text-sm font-bold text-white">
-                        {editingValId ? 'Editar Ação' : 'Adicionar Ação ao Valuation'}
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-white">
+                          {editingValId ? 'Editar Ação' : 'Adicionar Ação (Planilha 2 • 2026)'}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={handleRefreshExistingStocksFromSheet}
+                          className="text-[10px] font-semibold text-violet-300 hover:text-violet-200 underline"
+                          title="Atualiza todas as ações já salvas usando a Planilha 2"
+                        >
+                          Atualizar lista
+                        </button>
+                      </div>
                       <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Ticker</label>
-                          <input
-                            type="text"
-                            required
-                            value={valForm.ticker}
-                            onChange={(e) => setValForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-                            placeholder="BBAS3"
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                          />
+                        <div className="col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            Ticker (ao digitar, puxa da Planilha 2 aba {settings.sheet2AcoesTab || '2026'})
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              list="sheet-acoes-list"
+                              required
+                              value={valForm.ticker}
+                              onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                setValForm((f) => ({ ...f, ticker: val }));
+                                setStockLookupHint('');
+                                if (val.length >= 4 && sheetCatalog.acoes.some((s) => s.ticker === val)) {
+                                  applyStockFromSheet(val, false);
+                                }
+                              }}
+                              onBlur={(e) => {
+                                if (!valForm.cotacao && e.target.value.trim()) {
+                                  applyStockFromSheet(e.target.value, false);
+                                }
+                              }}
+                              placeholder="Ex.: BBAS3, TAEE11..."
+                              className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                            />
+                            <datalist id="sheet-acoes-list">
+                              {sheetCatalog.acoes.map((s) => (
+                                <option key={s.ticker} value={s.ticker} />
+                              ))}
+                            </datalist>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                let cat = sheetCatalog;
+                                if (cat.acoes.length === 0) cat = await syncGoogleSheets(false);
+                                applyStockFromSheet(valForm.ticker, true, cat);
+                              }}
+                              className="px-3 py-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-xs font-semibold transition"
+                            >
+                              Puxar
+                            </button>
+                          </div>
+                          {stockLookupHint && (
+                            <p className="text-[10px] text-emerald-400 mt-1">{stockLookupHint}</p>
+                          )}
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Setor</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">Setor (opcional)</label>
                           <input
                             type="text"
-                            required
                             value={valForm.setor}
                             onChange={(e) => setValForm((f) => ({ ...f, setor: e.target.value }))}
                             placeholder="Bancos"
@@ -4816,7 +6073,7 @@ function CarteiraDanilloInner() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Cotação (R$)</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">Cotação (Col B)</label>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -4828,18 +6085,7 @@ function CarteiraDanilloInner() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">DY Exigido (%)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={valForm.dyExigido}
-                            onChange={(e) => setValForm((f) => ({ ...f, dyExigido: e.target.value }))}
-                            placeholder="6"
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Lucro Proj. (M)</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">Lucro Proj. (Col C)</label>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -4851,7 +6097,7 @@ function CarteiraDanilloInner() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Nº Papéis (M)</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">Nº Papéis (Col D)</label>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -4863,30 +6109,66 @@ function CarteiraDanilloInner() {
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Payout (0 a 1)</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">Payout 0–1 (Col F)</label>
                           <input
                             type="text"
                             inputMode="decimal"
                             required
                             value={valForm.payout}
                             onChange={(e) => setValForm((f) => ({ ...f, payout: e.target.value }))}
-                            placeholder="0,40"
+                            placeholder="0,40 ou 40%"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">ROE (0 a 1)</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">ROE (opcional)</label>
                           <input
                             type="text"
                             inputMode="decimal"
-                            required
                             value={valForm.roe}
                             onChange={(e) => setValForm((f) => ({ ...f, roe: e.target.value }))}
-                            placeholder="0,20"
+                            placeholder="Opcional (ex.: 0,20)"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">DY Exigido Bazin (%)</label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={valForm.dyExigido}
+                            onChange={(e) => setValForm((f) => ({ ...f, dyExigido: e.target.value }))}
+                            placeholder="6"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                       </div>
+
+                      {/* Prévia ao vivo antes de salvar */}
+                      {parseLocaleNumber(valForm.cotacao, 0) > 0 && parseLocaleNumber(valForm.papeis, 0) > 0 && (() => {
+                        const prevCalc = computeGordonValuation(
+                          {
+                            cotacao: parseLocaleNumber(valForm.cotacao, 0),
+                            lucroProj: parseLocaleNumber(valForm.lucroProj, 0),
+                            papeis: parseLocaleNumber(valForm.papeis, 1),
+                            payout: parseOptionalRatio(valForm.payout) !== '' ? parseOptionalRatio(valForm.payout) : 0,
+                            roe: parseOptionalRatio(valForm.roe),
+                            dyExigido: parseLocaleNumber(valForm.dyExigido, safeNum(settings.dyExigidoBazin, 6))
+                          },
+                          settings
+                        );
+                        return (
+                          <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 text-[11px] flex flex-wrap justify-between gap-2 tabular-nums">
+                            <span className="text-slate-400">
+                              LPA: <strong className="text-white">{formatBRL(prevCalc.lpa)}</strong> • DPA: <strong className="text-white">{formatBRL(prevCalc.dpa)}</strong>
+                            </span>
+                            <span className="text-emerald-300 font-semibold">
+                              Teto Bazin: {formatBRL(prevCalc.precoTetoBazin)} ({formatPct(prevCalc.margemBazinPct)})
+                            </span>
+                          </div>
+                        );
+                      })()}
+
                       <button
                         type="submit"
                         className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition"
@@ -4897,12 +6179,14 @@ function CarteiraDanilloInner() {
 
                     <div className="xl:col-span-8 space-y-5">
                       <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5">
-                        <h3 className="text-sm font-bold text-white mb-3">Cotação vs Bazin Proj. vs Bazin Mod. Gordon</h3>
+                        <h3 className="text-sm font-bold text-white mb-3">
+                          Cotação vs Bazin Projetivo vs Gordon Real (DDM)
+                        </h3>
                         {valuationRows.length === 0 ? (
                           <EmptyChartState
                             icon={Calculator}
                             title="Sem ações no radar"
-                            description="Cadastre ao lado, importe da planilha ou clique em Carregar 12 Ações & 6 FIIs Modelo."
+                            description="Digite um ticker ao lado para puxar da Planilha 2 (aba 2026) ou clique em Modelo 12/6."
                           />
                         ) : (
                           <ResponsiveContainer width="100%" height={240}>
@@ -4911,7 +6195,7 @@ function CarteiraDanilloInner() {
                                 ticker: v.ticker,
                                 Cotação: Number(v.cotacao.toFixed(2)),
                                 'Bazin Proj.': Number(v.calc.precoTetoBazin.toFixed(2)),
-                                'Mod. Gordon': Number(v.calc.tetoModGordon.toFixed(2))
+                                'Gordon Real': v.calc.precoGordonReal ? Number(v.calc.precoGordonReal.toFixed(2)) : 0
                               }))}
                             >
                               <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
@@ -4920,7 +6204,7 @@ function CarteiraDanilloInner() {
                               <Tooltip content={<CustomChartTooltip />} />
                               <Bar dataKey="Cotação" fill="#64748b" radius={[5, 5, 0, 0]} />
                               <Bar dataKey="Bazin Proj." fill="#10b981" radius={[5, 5, 0, 0]} />
-                              <Bar dataKey="Mod. Gordon" fill="#8b5cf6" radius={[5, 5, 0, 0]} />
+                              <Bar dataKey="Gordon Real" fill="#8b5cf6" radius={[5, 5, 0, 0]} />
                             </BarChart>
                           </ResponsiveContainer>
                         )}
@@ -4932,9 +6216,9 @@ function CarteiraDanilloInner() {
                             <tr>
                               <th className="px-4 py-3">Ação / Setor</th>
                               <th className="px-4 py-3 text-right">DPA / DY</th>
-                              <th className="px-4 py-3 text-right">Teto Proj. Bazin</th>
-                              <th className="px-4 py-3 text-right">Mod. Gordon</th>
-                              <th className="px-4 py-3 text-right">Gordon IPCA+</th>
+                              <th className="px-4 py-3 text-right">Bazin Projetivo</th>
+                              <th className="px-4 py-3 text-right">Gordon IPCA+ (Plan.)</th>
+                              <th className="px-4 py-3 text-right">Gordon Real (DDM)</th>
                               <th className="px-4 py-3 text-center">Status</th>
                               <th className="px-4 py-3 text-right">Ações</th>
                             </tr>
@@ -4961,18 +6245,32 @@ function CarteiraDanilloInner() {
                                     </div>
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    <div className="font-semibold text-violet-300">{formatBRL(v.calc.tetoModGordon)}</div>
-                                    <div className={`text-[10px] ${v.calc.margemModGordonPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
-                                      MS {formatPct(v.calc.margemModGordonPct)}
-                                    </div>
+                                    {v.calc.hasRoe && v.calc.gordonIpcaSheetPct !== null ? (
+                                      <>
+                                        <div className={`font-semibold ${v.calc.passaFiltroGordon ? 'text-amber-300' : 'text-slate-400'}`}>
+                                          {v.calc.gordonIpcaSheetPct.toFixed(2)}% a.a.
+                                        </div>
+                                        <div className="text-[10px] text-slate-500">
+                                          ROE {(safeNum(v.roe, 0) * 100).toFixed(0)}%
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <span className="text-[10px] text-slate-500">Sem ROE</span>
+                                    )}
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    <div className={`font-semibold ${v.calc.passaFiltroGordon ? 'text-amber-300' : 'text-slate-400'}`}>
-                                      {v.calc.gordonIpcaSheetPct.toFixed(2)}%
-                                    </div>
-                                    <div className="text-[10px] text-slate-500">
-                                      DDM: {v.calc.precoGordonReal ? formatBRL(v.calc.precoGordonReal) : 'N/A'}
-                                    </div>
+                                    {v.calc.precoGordonReal ? (
+                                      <>
+                                        <div className="font-semibold text-violet-300">{formatBRL(v.calc.precoGordonReal)}</div>
+                                        <div className={`text-[10px] ${safeNum(v.calc.margemGordonPct, 0) >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                                          MS {formatPct(v.calc.margemGordonPct)}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <span className="text-[10px] text-slate-500">
+                                        {v.calc.hasRoe ? 'N/A' : 'Sem ROE'}
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="px-4 py-3 text-center">
                                     <span
@@ -4995,14 +6293,15 @@ function CarteiraDanilloInner() {
                                         type="button"
                                         onClick={() => {
                                           setEditingValId(v.id);
+                                          setStockLookupHint('');
                                           setValForm({
                                             ticker: v.ticker,
-                                            setor: v.setor || 'Geral',
+                                            setor: v.setor || '',
                                             cotacao: String(v.cotacao),
                                             lucroProj: String(v.lucroProj),
                                             papeis: String(v.papeis),
                                             payout: String(v.payout),
-                                            roe: String(v.roe),
+                                            roe: v.roe !== '' && v.roe !== null && v.roe !== undefined ? String(v.roe) : '',
                                             dyExigido: String(v.dyExigido || settings.dyExigidoBazin || 6)
                                           });
                                         }}
@@ -5040,24 +6339,69 @@ function CarteiraDanilloInner() {
                     onSubmit={handleSaveFiiValuation}
                     className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
                   >
-                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-sky-400" />
-                      {editingFiiId ? 'Editar FII' : 'Adicionar FII (Planilha 2)'}
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-sky-400" />
+                        {editingFiiId ? 'Editar FII' : 'Adicionar FII (Planilha 1 • Aportes)'}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={handleRefreshExistingFiisFromSheet}
+                        className="text-[10px] font-semibold text-sky-300 hover:text-sky-200 underline"
+                      >
+                        Atualizar lista
+                      </button>
+                    </div>
                     <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Ticker</label>
-                        <input
-                          type="text"
-                          required
-                          value={fiiForm.ticker}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, ticker: e.target.value.toUpperCase() }))}
-                          placeholder="XPML11"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                        />
+                      <div className="col-span-2">
+                        <label className="text-[10px] text-slate-400 block mb-1">
+                          Ticker (puxa Cotação Col D e Últ. Dividendo da aba {settings.sheet1FiisTab || 'Aportes'})
+                        </label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            list="sheet-fiis-list"
+                            required
+                            value={fiiForm.ticker}
+                            onChange={(e) => {
+                              const val = e.target.value.toUpperCase();
+                              setFiiForm((f) => ({ ...f, ticker: val }));
+                              setFiiLookupHint('');
+                              if (val.length >= 5 && sheetCatalog.fiis.some((s) => s.ticker === val)) {
+                                applyFiiFromSheet(val, false);
+                              }
+                            }}
+                            onBlur={(e) => {
+                              if (!fiiForm.cotacao && e.target.value.trim()) {
+                                applyFiiFromSheet(e.target.value, false);
+                              }
+                            }}
+                            placeholder="Ex.: XPML11, MXRF11..."
+                            className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                          />
+                          <datalist id="sheet-fiis-list">
+                            {sheetCatalog.fiis.map((s) => (
+                              <option key={s.ticker} value={s.ticker} />
+                            ))}
+                          </datalist>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              let cat = sheetCatalog;
+                              if (cat.fiis.length === 0) cat = await syncGoogleSheets(false);
+                              applyFiiFromSheet(fiiForm.ticker, true, cat);
+                            }}
+                            className="px-3 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold transition"
+                          >
+                            Puxar
+                          </button>
+                        </div>
+                        {fiiLookupHint && (
+                          <p className="text-[10px] text-emerald-400 mt-1">{fiiLookupHint}</p>
+                        )}
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Segmento</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Segmento (opcional)</label>
                         <input
                           type="text"
                           value={fiiForm.segmento}
@@ -5067,7 +6411,7 @@ function CarteiraDanilloInner() {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Cotação (R$)</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Cotação (Col D)</label>
                         <input
                           type="text"
                           inputMode="decimal"
@@ -5079,7 +6423,7 @@ function CarteiraDanilloInner() {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Div. Mensal (R$)</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">Último Dividendo (R$)</label>
                         <input
                           type="text"
                           inputMode="decimal"
@@ -5091,24 +6435,24 @@ function CarteiraDanilloInner() {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">DY Alvo (% a.a.)</label>
+                        <label className="text-[10px] text-slate-400 block mb-1">DY Alvo % (opcional)</label>
                         <input
                           type="text"
                           inputMode="decimal"
                           value={fiiForm.dyAlvo}
                           onChange={(e) => setFiiForm((f) => ({ ...f, dyAlvo: e.target.value }))}
-                          placeholder="9,5"
+                          placeholder={`Padrão: ${settings.dyAlvoFii || 9.5}%`}
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">P/VP</label>
+                      <div className="col-span-2">
+                        <label className="text-[10px] text-slate-400 block mb-1">P/VP (opcional)</label>
                         <input
                           type="text"
                           inputMode="decimal"
                           value={fiiForm.pvp}
                           onChange={(e) => setFiiForm((f) => ({ ...f, pvp: e.target.value }))}
-                          placeholder="0,95"
+                          placeholder="Opcional (ex.: 0,95)"
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                         />
                       </div>
@@ -5127,7 +6471,7 @@ function CarteiraDanilloInner() {
                         <tr>
                           <th className="px-4 py-3">FII / Segmento</th>
                           <th className="px-4 py-3 text-right">Cot. / P/VP</th>
-                          <th className="px-4 py-3 text-right">Div. Mês / Ano</th>
+                          <th className="px-4 py-3 text-right">Últ. Div. / Ano</th>
                           <th className="px-4 py-3 text-right">DY Proj. / Alvo</th>
                           <th className="px-4 py-3 text-right">Preço-Teto</th>
                           <th className="px-4 py-3 text-center">Status</th>
@@ -5138,7 +6482,7 @@ function CarteiraDanilloInner() {
                         {fiiValuationRows.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                              Nenhum FII cadastrado. Adicione ao lado ou clique em Carregar 12 Ações &amp; 6 FIIs Modelo.
+                              Nenhum FII cadastrado. Digite o ticker ao lado para puxar da Planilha 1 (aba Aportes).
                             </td>
                           </tr>
                         ) : (
@@ -5150,7 +6494,9 @@ function CarteiraDanilloInner() {
                               </td>
                               <td className="px-4 py-3 text-right tabular-nums">
                                 <div className="text-slate-200">{formatBRL(f.cotacao)}</div>
-                                <div className="text-[10px] text-slate-400">P/VP {safeNum(f.pvp, 1).toFixed(2)}</div>
+                                <div className="text-[10px] text-slate-400">
+                                  P/VP {f.calc.hasPvp ? f.calc.pvpVal.toFixed(2) : '—'}
+                                </div>
                               </td>
                               <td className="px-4 py-3 text-right tabular-nums">
                                 <div className="text-slate-200">{formatBRL(f.divMensalProj)}</div>
@@ -5158,10 +6504,14 @@ function CarteiraDanilloInner() {
                               </td>
                               <td className="px-4 py-3 text-right tabular-nums">
                                 <div className="text-amber-300 font-semibold">{f.calc.dyProjPct.toFixed(2)}%</div>
-                                <div className="text-[10px] text-slate-500">Alvo {f.calc.dyAlvoPct.toFixed(1)}%</div>
+                                <div className="text-[10px] text-slate-500">
+                                  Alvo {f.calc.dyAlvoPct.toFixed(1)}%{!f.calc.hasCustomDyAlvo ? ' (padrão)' : ''}
+                                </div>
                               </td>
                               <td className="px-4 py-3 text-right tabular-nums">
-                                <div className="font-semibold text-emerald-400">{formatBRL(f.calc.precoTeto)}</div>
+                                <div className="font-semibold text-emerald-400">
+                                  {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
+                                </div>
                                 <div className={`text-[10px] ${f.calc.margemPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
                                   MS {formatPct(f.calc.margemPct)}
                                 </div>
@@ -5183,13 +6533,14 @@ function CarteiraDanilloInner() {
                                     type="button"
                                     onClick={() => {
                                       setEditingFiiId(f.id);
+                                      setFiiLookupHint('');
                                       setFiiForm({
                                         ticker: f.ticker,
                                         segmento: f.segmento,
                                         cotacao: String(f.cotacao),
                                         divMensalProj: String(f.divMensalProj),
-                                        dyAlvo: String(f.dyAlvo),
-                                        pvp: String(f.pvp ?? 1)
+                                        dyAlvo: f.dyAlvo !== '' && f.dyAlvo !== null && f.dyAlvo !== undefined ? String(f.dyAlvo) : '',
+                                        pvp: f.pvp !== '' && f.pvp !== null && f.pvp !== undefined ? String(f.pvp) : ''
                                       });
                                     }}
                                     className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
@@ -5218,39 +6569,71 @@ function CarteiraDanilloInner() {
                 </div>
               )}
 
-              {/* SUB-ABA 3: ETFs INTERNACIONAIS */}
+              {/* SUB-ABA 3: ETFs INTERNACIONAIS (Planilha 1 • aba ETFs) */}
               {valuationSubTab === 'etfs' && (
                 <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-6 max-w-3xl space-y-4">
-                  <div>
-                    <h3 className="text-base font-bold text-white flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-amber-400" />
-                      ETFs Internacionais (Alvo: VOO 60% / SCHD 40%)
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Atualize as cotações em dólar (US$) ou os pesos internos da fatia internacional (15% do seu aporte).
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold text-white flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-amber-400" />
+                        ETFs Internacionais (Planilha 1 • aba {settings.sheet1EtfsTab || 'ETFs'})
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Ao digitar o ticker (ex.: VOO, SCHD, IVV), o preço em dólar (Coluna B) é puxado automaticamente da sua planilha.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRefreshExistingEtfsFromSheet}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                      Puxar Cotações (US$)
+                    </button>
                   </div>
+
+                  <datalist id="sheet-etfs-list">
+                    {sheetCatalog.etfs.map((e) => (
+                      <option key={e.ticker} value={e.ticker} />
+                    ))}
+                  </datalist>
+
                   <div className="space-y-3">
                     {(settings.etfsIntConfig || DEFAULT_ETFS_INT).map((etf, idx) => (
                       <div
-                        key={etf.id || etf.ticker}
-                        className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-4"
+                        key={etf.id || `${etf.ticker}-${idx}`}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-4 items-end"
                       >
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Ticker</label>
-                          <input
-                            type="text"
-                            value={etf.ticker}
-                            onChange={(e) => {
-                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
-                              nextEtfs[idx] = { ...nextEtfs[idx], ticker: e.target.value.toUpperCase() };
-                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
-                            }}
-                            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-white"
-                          />
+                        <div className="sm:col-span-4">
+                          <label className="text-[10px] text-slate-400 block mb-1">Ticker (Col A)</label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              list="sheet-etfs-list"
+                              value={etf.ticker}
+                              onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                                nextEtfs[idx] = { ...nextEtfs[idx], ticker: val };
+                                setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                                if (sheetCatalog.etfs.some((x) => x.ticker === val)) {
+                                  applyEtfPriceFromSheet(idx, val, false);
+                                }
+                              }}
+                              className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => applyEtfPriceFromSheet(idx, etf.ticker, true)}
+                              className="px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-[10px] font-semibold"
+                              title="Puxar cotação em dólar da Planilha 1"
+                            >
+                              US$
+                            </button>
+                          </div>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Peso na Fatia (%)</label>
+                        <div className="sm:col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">Peso (%)</label>
                           <input
                             type="number"
                             value={etf.peso}
@@ -5262,8 +6645,8 @@ function CarteiraDanilloInner() {
                             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Cotação (US$)</label>
+                        <div className="sm:col-span-3">
+                          <label className="text-[10px] text-slate-400 block mb-1">Preço US$ (Col B)</label>
                           <input
                             type="number"
                             step="0.01"
@@ -5276,16 +6659,72 @@ function CarteiraDanilloInner() {
                             className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
-                        <div className="flex flex-col justify-center text-right">
-                          <span className="text-[10px] text-slate-400">Em Reais (est.)</span>
-                          <span className="text-sm font-bold text-amber-300 tabular-nums">
+                        <div className="sm:col-span-2 text-right">
+                          <span className="text-[10px] text-slate-400 block">Em Reais</span>
+                          <span className="text-xs font-bold text-amber-300 tabular-nums">
                             {formatBRL(safeNum(etf.cotacaoUsd) * safeNum(settings.usdBrl, 5.75))}
                           </span>
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextEtfs = (settings.etfsIntConfig || DEFAULT_ETFS_INT).filter((_, i) => i !== idx);
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
+                            className="p-2 rounded-lg hover:bg-slate-800 text-slate-500 hover:text-rose-400"
+                            title="Remover ETF"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     ))}
                   </div>
-                  <div className="flex flex-wrap gap-2">
+
+                  {/* Adicionar novo ETF */}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <input
+                      type="text"
+                      list="sheet-etfs-list"
+                      value={newEtfTicker}
+                      onChange={(e) => setNewEtfTicker(e.target.value.toUpperCase())}
+                      placeholder="Adicionar outro ETF (ex.: QQQM)"
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const tk = newEtfTicker.trim().toUpperCase();
+                        if (!tk) return;
+                        const found = (sheetCatalog.etfs || []).find((e) => e.ticker === tk);
+                        const nextEtfs = [
+                          ...(settings.etfsIntConfig || DEFAULT_ETFS_INT),
+                          {
+                            id: generateId('etf'),
+                            ticker: tk,
+                            peso: 10,
+                            cotacaoUsd: found ? found.cotacaoUsd : 100,
+                            dy: found ? found.dy : 0
+                          }
+                        ];
+                        setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                        setNewEtfTicker('');
+                        showToast(
+                          found
+                            ? `${tk} adicionado com US$ ${found.cotacaoUsd.toFixed(2)} da Planilha 1!`
+                            : `${tk} adicionado! Informe a cotação em US$ ou sincronize a planilha.`,
+                          found ? 'success' : 'info'
+                        );
+                      }}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar ETF
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
                     <button
                       type="button"
                       onClick={handleSaveSettings}
@@ -5308,9 +6747,101 @@ function CarteiraDanilloInner() {
                 </div>
               )}
 
-              {/* SUB-ABA 4: IMPORTAR DAS 2 PLANILHAS */}
+              {/* SUB-ABA 4: CONEXÃO PLANILHAS GOOGLE + IMPORTAR CSV */}
               {valuationSubTab === 'importar' && (
-                <div className="space-y-4">
+                <div className="space-y-5">
+                  <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-violet-300 flex items-center gap-2">
+                          <Link2 className="w-4 h-4" />
+                          Conexão Direta com suas 2 Planilhas Google
+                        </h3>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Para leitura automática no navegador, mantenha ambas em <strong>Compartilhar → Qualquer pessoa com o link → Leitor</strong>.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await persistDoc('settings', settings);
+                          await syncGoogleSheets(false, settings);
+                        }}
+                        disabled={syncingSheets}
+                        className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
+                        Salvar &amp; Sincronizar Agora
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2.5">
+                        <div className="font-bold text-sky-300">Planilha 1 — FIIs &amp; ETFs</div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">ID ou URL</label>
+                          <input
+                            type="text"
+                            value={settings.sheet1Id || ''}
+                            onChange={(e) => setSettings((s) => ({ ...s, sheet1Id: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-mono text-white"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Aba FIIs (A=Ticker, D=Cot.)</label>
+                            <input
+                              type="text"
+                              value={settings.sheet1FiisTab || 'Aportes'}
+                              onChange={(e) => setSettings((s) => ({ ...s, sheet1FiisTab: e.target.value }))}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Aba ETFs (A=Ticker, B=US$)</label>
+                            <input
+                              type="text"
+                              value={settings.sheet1EtfsTab || 'ETFs'}
+                              onChange={(e) => setSettings((s) => ({ ...s, sheet1EtfsTab: e.target.value }))}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                            />
+                          </div>
+                        </div>
+                        {(sheetCatalog.errors?.fiis || sheetCatalog.errors?.etfs) && (
+                          <p className="text-[10px] text-rose-300">
+                            {sheetCatalog.errors?.fiis || ''} {sheetCatalog.errors?.etfs || ''}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 space-y-2.5">
+                        <div className="font-bold text-emerald-300">Planilha 2 — Ações</div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">ID ou URL</label>
+                          <input
+                            type="text"
+                            value={settings.sheet2Id || ''}
+                            onChange={(e) => setSettings((s) => ({ ...s, sheet2Id: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-mono text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            Aba Ações (A=Ticker, B=Cot., C=Lucro, D=Papéis, F=Payout)
+                          </label>
+                          <input
+                            type="text"
+                            value={settings.sheet2AcoesTab || '2026'}
+                            onChange={(e) => setSettings((s) => ({ ...s, sheet2AcoesTab: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                          />
+                        </div>
+                        {sheetCatalog.errors?.acoes && (
+                          <p className="text-[10px] text-rose-300">{sheetCatalog.errors.acoes}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-3 text-xs text-slate-300 px-1">
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -5319,21 +6850,20 @@ function CarteiraDanilloInner() {
                         onChange={(e) => setCsvValReplace(e.target.checked)}
                         className="rounded accent-emerald-500"
                       />
-                      Substituir lista atual ao importar (desmarque para apenas mesclar/atualizar tickers)
+                      Substituir lista atual ao colar CSV manualmente (desmarque para apenas mesclar)
                     </label>
                   </div>
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
                     <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                      <h3 className="text-sm font-bold text-emerald-300">Planilha 1 — Ações (12 Empresas)</h3>
+                      <h3 className="text-sm font-bold text-emerald-300">Fallback CSV — Ações</h3>
                       <p className="text-[11px] text-slate-400">
-                        Cole direto do Google Sheets (aceita TAB, `;` ou `,`):<br />
-                        <code className="text-emerald-200">TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT,ROE,DY_EXIGIDO</code>
+                        <code className="text-emerald-200">TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT[,ROE,DY_EXIGIDO]</code>
                       </p>
                       <textarea
-                        rows={7}
+                        rows={6}
                         value={csvValStocks}
                         onChange={(e) => setCsvValStocks(e.target.value)}
-                        placeholder={'BBAS3,Bancos,26.80,37000,5730,0.40,0.20,6.0\nBBSE3,Seguros,35.50,8200,1940,0.85,0.72,6.0'}
+                        placeholder={'BBAS3,Bancos,26.80,37000,5730,0.40,0.20,6.0\nBBSE3,Seguros,35.50,8200,1940,0.85'}
                         className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white"
                       />
                       <button
@@ -5346,16 +6876,15 @@ function CarteiraDanilloInner() {
                     </div>
 
                     <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3">
-                      <h3 className="text-sm font-bold text-sky-300">Planilha 2 — FIIs (6 Fundos)</h3>
+                      <h3 className="text-sm font-bold text-sky-300">Fallback CSV — FIIs</h3>
                       <p className="text-[11px] text-slate-400">
-                        Cole direto do Google Sheets (aceita TAB, `;` ou `,`):<br />
-                        <code className="text-sky-200">TICKER,SEGMENTO,COTACAO,DIV_MENSAL,DY_ALVO,PVP</code>
+                        <code className="text-sky-200">TICKER,SEGMENTO,COTACAO,ULT_DIV[,DY_ALVO,PVP]</code>
                       </p>
                       <textarea
-                        rows={7}
+                        rows={6}
                         value={csvValFiis}
                         onChange={(e) => setCsvValFiis(e.target.value)}
-                        placeholder={'XPML11,Shopping,104.50,0.92,9.0,0.93\nMXRF11,Papel,9.75,0.10,11.0,1.02'}
+                        placeholder={'XPML11,Shopping,104.50,0.92,9.0,0.93\nMXRF11,Papel,9.75,0.10'}
                         className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white"
                       />
                       <button
