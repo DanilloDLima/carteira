@@ -263,15 +263,17 @@ const INITIAL_SETTINGS = {
   exigirRoeNoRanking: false,
   diversificarSetorAcoes: true,
   rateioAcoesModo: 'igual', // 'igual' | 'ms'
+  usarDyGlobalAcoes: true, // Quando true, DY Bazin (%) no topo recalcula todas as ações
   maxFiisAporte: 6,
   msMinFiis: '', // Filtro opcional de MS mínima FIIs (%)
   dyMinFiis: '', // Filtro opcional de DY mínimo FIIs (%)
   pvpMaxFiis: '', // Filtro opcional de P/VP máximo FIIs
   rateioFiisModo: 'igual', // 'igual' | 'ms'
+  usarDyGlobalFiis: true, // Quando true, DY Alvo FII (%) no topo recalcula todos os FIIs
   sobrasParaRf: true,
   etfsIntFracionado: true,
   etfsIntConfig: DEFAULT_ETFS_INT,
-  autoSyncSheets: true,
+  autoSyncSheets: false,
   ...DEFAULT_SHEET_CONFIG,
   autoSnapshotOnOpen: false,
   targets: DEFAULT_TARGETS,
@@ -296,18 +298,28 @@ const DEMO_BONDS = [
 
 // 12 empresas de referência editáveis (substitua ou cole direto da sua planilha de Ações)
 const DEMO_VALUATION = [
-  { id: 'demo-v1', ticker: 'BBAS3', setor: 'Bancos', cotacao: 26.8, lucroProj: 37000, papeis: 5730, payout: 0.4, roe: 0.2, dyExigido: 6.0 },
-  { id: 'demo-v2', ticker: 'ITSA4', setor: 'Bancos', cotacao: 10.6, lucroProj: 14800, papeis: 10328, payout: 0.55, roe: 0.17, dyExigido: 6.0 },
-  { id: 'demo-v3', ticker: 'BBSE3', setor: 'Seguros', cotacao: 35.5, lucroProj: 8200, papeis: 1940, payout: 0.85, roe: 0.72, dyExigido: 6.0 },
-  { id: 'demo-v4', ticker: 'CXSE3', setor: 'Seguros', cotacao: 15.2, lucroProj: 3950, papeis: 3000, payout: 0.9, roe: 0.3, dyExigido: 6.0 },
-  { id: 'demo-v5', ticker: 'TAEE11', setor: 'Energia', cotacao: 34.9, lucroProj: 1450, papeis: 344.5, payout: 0.78, roe: 0.21, dyExigido: 6.0 },
-  { id: 'demo-v6', ticker: 'EGIE3', setor: 'Energia', cotacao: 41.2, lucroProj: 3300, papeis: 815.9, payout: 0.65, roe: 0.27, dyExigido: 6.0 },
-  { id: 'demo-v7', ticker: 'PETR4', setor: 'Petróleo', cotacao: 38.2, lucroProj: 112000, papeis: 12888, payout: 0.45, roe: 0.28, dyExigido: 6.0 },
-  { id: 'demo-v8', ticker: 'SAPR11', setor: 'Saneamento', cotacao: 28.4, lucroProj: 1650, papeis: 302.2, payout: 0.35, roe: 0.16, dyExigido: 6.0 },
-  { id: 'demo-v9', ticker: 'KLBN11', setor: 'Papel & Cel.', cotacao: 21.8, lucroProj: 2800, papeis: 1228, payout: 0.5, roe: 0.18, dyExigido: 6.0 },
-  { id: 'demo-v10', ticker: 'VALE3', setor: 'Mineração', cotacao: 60.5, lucroProj: 46000, papeis: 4269, payout: 0.45, roe: 0.22, dyExigido: 6.0 },
-  { id: 'demo-v11', ticker: 'VIVT3', setor: 'Telecom', cotacao: 51.0, lucroProj: 5500, papeis: 1652, payout: 0.8, roe: 0.08, dyExigido: 6.0 },
-  { id: 'demo-v12', ticker: 'WEGE3', setor: 'Industriais', cotacao: 52.3, lucroProj: 6400, papeis: 4197, payout: 0.5, roe: 0.31, dyExigido: 6.0 }
+  { id: 'demo-v1', ticker: 'BBAS3', setor: 'Bancos', cotacao: 26.8, lucroProj: 37000, papeis: 5730, payout: 0.4, roe: 0.2, dyExigido: '' },
+  { id: 'demo-v2', ticker: 'ITSA4', setor: 'Bancos', cotacao: 10.6, lucroProj: 14800, papeis: 10328, payout: 0.55, roe: 0.17, dyExigido: '' },
+  { id: 'demo-v3', ticker: 'BBSE3', setor: 'Seguros', cotacao: 35.5, lucroProj: 8200, papeis: 1940, payout: 0.85, roe: 0.72, dyExigido: '' },
+  { id: 'demo-v4', ticker: 'CXSE3', setor: 'Seguros', cotacao: 15.2, lucroProj: 3950, papeis: 3000, payout: 0.9, roe: 0.3, dyExigido: '' },
+  { id: 'demo-v5', ticker: 'TAEE11', setor: 'Energia', cotacao: 34.9, lucroProj: 1450, papeis: 344.5, payout: 0.78, roe: 0.21, dyExigido: '' },
+  { id: 'demo-v6', ticker: 'EGIE3', setor: 'Energia', cotacao: 41.2, lucroProj: 3300, papeis: 815.9, payout: 0.65, roe: 0.27, dyExigido: '' },
+  { id: 'demo-v7', ticker: 'PETR4', setor: 'Petróleo', cotacao: 38.2, lucroProj: 112000, papeis: 12888, payout: 0.45, roe: 0.28, dyExigido: '' },
+  { id: 'demo-v8', ticker: 'SAPR11', setor: 'Saneamento', cotacao: 28.4, lucroProj: 1650, papeis: 302.2, payout: 0.35, roe: 0.16, dyExigido: '' },
+  { id: 'demo-v9', ticker: 'KLBN11', setor: 'Papel & Cel.', cotacao: 21.8, lucroProj: 2800, papeis: 1228, payout: 0.5, roe: 0.18, dyExigido: '' },
+  { id: 'demo-v10', ticker: 'VALE3', setor: 'Mineração', cotacao: 60.5, lucroProj: 46000, papeis: 4269, payout: 0.45, roe: 0.22, dyExigido: '' },
+  { id: 'demo-v11', ticker: 'VIVT3', setor: 'Telecom', cotacao: 51.0, lucroProj: 5500, papeis: 1652, payout: 0.8, roe: 0.08, dyExigido: '' },
+  { id: 'demo-v12', ticker: 'WEGE3', setor: 'Industriais', cotacao: 52.3, lucroProj: 6400, papeis: 4197, payout: 0.5, roe: 0.31, dyExigido: '' }
+];
+
+// 6 FIIs de referência editáveis (substitua ou cole direto da sua planilha de FIIs)
+const DEMO_FIIS = [
+  { id: 'demo-f1', ticker: 'XPML11', segmento: 'Shopping', cotacao: 104.5, divMensalProj: 0.92, dyAlvo: '', pvp: 0.93 },
+  { id: 'demo-f2', ticker: 'XPLG11', segmento: 'Logística', cotacao: 98.2, divMensalProj: 0.78, dyAlvo: '', pvp: 0.89 },
+  { id: 'demo-f3', ticker: 'MXRF11', segmento: 'Papel', cotacao: 9.75, divMensalProj: 0.1, dyAlvo: '', pvp: 1.02 },
+  { id: 'demo-f4', ticker: 'BTCI11', segmento: 'Papel', cotacao: 9.1, divMensalProj: 0.095, dyAlvo: '', pvp: 0.9 },
+  { id: 'demo-f5', ticker: 'GARE11', segmento: 'Renda Urbana', cotacao: 8.85, divMensalProj: 0.092, dyAlvo: '', pvp: 0.95 },
+  { id: 'demo-f6', ticker: 'GGRC11', segmento: 'Logística', cotacao: 10.2, divMensalProj: 0.098, dyAlvo: '', pvp: 0.9 }
 ];
 
 // 6 FIIs de referência editáveis (substitua ou cole direto da sua planilha de FIIs)
@@ -364,30 +376,138 @@ function safeNum(val, fallback = 0) {
 }
 
 /**
- * Converte números no formato brasileiro ("1.234,56" ou "26,80") ou americano ("1,234.56" ou "26.80").
+ * Converte números em qualquer padrão: BR ("1.234,56", "1.940.000.000"),
+ * US ("1,234.56", "1,940,000,000"), com moeda ("R$ 35,54", "US$ 540.12"),
+ * percentual ("88,5%"), notação científica ("1,94E+09"), espaço inseparável
+ * ("\u00a0"), contabilidade entre parênteses ou sufixo ("1,94 bi", "540 mi", "12 mil").
+ * Com `options.integerHint = true` (ex.: Nº de Papéis), "5.730" ou "344,500"
+ * é interpretado corretamente como separador de milhar.
  */
-function parseLocaleNumber(val, fallback = 0) {
+function parseLocaleNumber(val, fallback = 0, options = {}) {
+  const { integerHint = false } = options;
   if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
   if (val === null || val === undefined) return fallback;
+
   let s = String(val).trim();
-  if (!s) return fallback;
-  s = s.replace(/[R$\s%]/gi, '').replace(/US/gi, '');
+  if (
+    !s ||
+    s === '-' ||
+    s === '—' ||
+    s === '–' ||
+    /^(n\/?a|#n\/?a|#ref!|#value!|#div\/0!|#erro|#error|null|undefined)$/i.test(s)
+  ) {
+    return fallback;
+  }
+
+  let isNegative = false;
+  if (/^\(.*\)$/.test(s)) {
+    isNegative = true;
+    s = s.slice(1, -1).trim();
+  }
+
+  const hasBrlPrefix = /R\$|BRL/i.test(s);
+
+  s = s
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(/[\u00a0\u202f\u2009\s]+/g, ' ')
+    .trim();
+
+  // Detecta sufixos de escala (bi / mi / mil / k / m / b)
+  let multiplier = 1;
+  const suffixMatch = s.match(/\s*(bilh[oõ]es?|bi|bn|milh[oõ]es?|mi|mn|mil|[kmb])\s*$/i);
+  if (suffixMatch) {
+    const unit = suffixMatch[1].toLowerCase();
+    const before = s.slice(0, suffixMatch.index).trim();
+    if (/\d/.test(before)) {
+      if (unit.startsWith('bi') || unit === 'bn' || unit === 'b') multiplier = 1e9;
+      else if (unit.startsWith('mi') || unit === 'mn' || unit === 'm') multiplier = 1e6;
+      else if (unit === 'mil' || unit === 'k') multiplier = 1e3;
+      s = before;
+    }
+  }
+
+  s = s
+    .replace(/R\$|US\$|USD|BRL|EUR|GBP|[$€£%]/gi, '')
+    .replace(/[\s\u00a0\u202f\u2009]/g, '');
+
   if (!s) return fallback;
 
-  const hasComma = s.includes(',');
-  const hasDot = s.includes('.');
-  if (hasComma && hasDot) {
+  if (s.startsWith('-')) {
+    isNegative = !isNegative;
+    s = s.slice(1);
+  } else if (s.startsWith('+')) {
+    s = s.slice(1);
+  }
+
+  s = s.replace(/[^0-9.,eE+-]/g, '');
+  if (!s || !/\d/.test(s)) return fallback;
+
+  // Separa mantissa e expoente em notação científica (ex.: "1,94E+09")
+  let exponentPart = '';
+  const sciMatch = s.match(/^([^eE]+)([eE][+-]?\d+)$/);
+  if (sciMatch) {
+    s = sciMatch[1];
+    exponentPart = sciMatch[2];
+  }
+
+  const dotCount = (s.match(/\./g) || []).length;
+  const commaCount = (s.match(/,/g) || []).length;
+
+  if (dotCount > 0 && commaCount > 0) {
     if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-      s = s.replace(/\./g, '').replace(',', '.');
+      s = s.replace(/\./g, '').replace(/,/g, '.');
     } else {
       s = s.replace(/,/g, '');
     }
-  } else if (hasComma) {
-    s = s.replace(',', '.');
+  } else if (dotCount > 1) {
+    // Ex.: "1.940.000.000" ou "12.888.000" -> todos os pontos são milhares
+    s = s.replace(/\./g, '');
+  } else if (commaCount > 1) {
+    // Ex.: "1,940,000,000" -> todas as vírgulas são milhares
+    s = s.replace(/,/g, '');
+  } else if (dotCount === 1) {
+    if ((integerHint || hasBrlPrefix) && !exponentPart && multiplier === 1 && /^\d{1,3}\.\d{3}$/.test(s)) {
+      s = s.replace('.', '');
+    }
+  } else if (commaCount === 1) {
+    if (integerHint && !exponentPart && multiplier === 1 && /^\d{1,3},\d{3}$/.test(s)) {
+      s = s.replace(',', '');
+    } else {
+      s = s.replace(',', '.');
+    }
   }
 
-  const n = Number(s);
+  const n = Number(`${isNegative ? '-' : ''}${s}${exponentPart}`) * multiplier;
   return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Formata um número para exibição limpa dentro de inputs editáveis (padrão PT-BR, sem notação científica).
+ */
+function formatNumForInput(val, maxDecimals = 6) {
+  if (val === '' || val === null || val === undefined) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '';
+    if (Math.abs(val) >= 1e9 || Number.isInteger(val)) {
+      return String(Math.round(val) === val ? val : Number(val.toFixed(maxDecimals)));
+    }
+    return String(Number(val.toFixed(maxDecimals))).replace('.', ',');
+  }
+  return String(val);
+}
+
+/**
+ * Formata valores monetários compactos para eixos de gráficos (evita corte na lateral esquerda).
+ */
+function formatCompactBRL(val, mask = false) {
+  if (mask) return '•••';
+  const n = safeNum(val, 0);
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(1).replace('.', ',')}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1).replace('.', ',')}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1).replace('.', ',')}k`;
+  return `${sign}${abs.toFixed(0)}`;
 }
 
 function formatBRL(val, mask = false) {
@@ -561,32 +681,35 @@ function computeBondMetrics(bond, settings) {
  * 3. Preço Justo Gordon Real (DDM corrigido com trava g_real) — opcional (requer ROE)
  */
 function computeGordonValuation(item, settings) {
-  const cot = safeNum(item.cotacao, 0);
-  const lucroProj = safeNum(item.lucroProj, 0);
-  const papeis = safeNum(item.papeis, 0);
-  const payout = Math.min(Math.max(safeNum(item.payout, 0), 0), 1.5);
-  const hasRoe =
-    item.roe !== '' &&
-    item.roe !== null &&
-    item.roe !== undefined &&
-    Number.isFinite(Number(item.roe));
-  const roe = hasRoe ? safeNum(item.roe, 0) : null;
+  const cot = parseLocaleNumber(item.cotacao, 0);
+  const lucroProj = parseLocaleNumber(item.lucroProj, 0);
+  const papeis = parseLocaleNumber(item.papeis, 0, { integerHint: true });
+  const payoutParsed = parseOptionalRatio(item.payout);
+  const payout = Math.min(Math.max(payoutParsed !== '' ? payoutParsed : 0, 0), 1.5);
+  const roeParsed = parseOptionalRatio(item.roe);
+  const hasRoe = roeParsed !== '' && Number.isFinite(Number(roeParsed));
+  const roe = hasRoe ? Number(roeParsed) : null;
 
-  const ipca = safeNum(settings.ipca12m, 4.5) / 100;
-  const dyExigidoPct =
-    safeNum(item.dyExigido, 0) > 0
-      ? safeNum(item.dyExigido, 6.0)
-      : safeNum(settings.dyExigidoBazin, 6.0);
-  const dyExigido = Math.max(dyExigidoPct / 100, 0.01);
-  const kReal = Math.max(safeNum(settings.spreadRealGordon, 6.5) / 100, 0.01);
-  const gRealCap = Math.max(safeNum(settings.maxGRealGordon, 3.0) / 100, 0);
+  const ipca = parseLocaleNumber(settings.ipca12m, 4.5) / 100;
+  const globalDyPct = Math.max(parseLocaleNumber(settings.dyExigidoBazin, 6.0), 0.1);
+  const useGlobalDy = settings.usarDyGlobalAcoes !== false;
+  const itemDyParsed = parseOptionalNumber(item.dyExigido);
+  const usandoDyGlobal = useGlobalDy || itemDyParsed === '' || itemDyParsed <= 0;
+  const dyExigidoPct = usandoDyGlobal ? globalDyPct : itemDyParsed;
+  const dyExigido = Math.max(dyExigidoPct / 100, 0.001);
+  const kReal = Math.max(parseLocaleNumber(settings.spreadRealGordon, 6.5) / 100, 0.01);
+  const gRealCap = Math.max(parseLocaleNumber(settings.maxGRealGordon, 3.0) / 100, 0);
 
-  const lpa = papeis > 0 ? lucroProj / papeis : 0;
+  // Detecta Nº de Papéis faltando ou corrompido (ex.: fallback antigo = 1 para lucro em bilhões)
+  const papeisSuspeito =
+    (papeis <= 0 && lucroProj > 0) || (papeis === 1 && lucroProj > 1000000);
+
+  const lpa = !papeisSuspeito && papeis > 0 ? lucroProj / papeis : 0;
   const dpa = lpa * payout;
-  const dyProj = cot > 0 ? dpa / cot : 0;
+  const dyProj = cot > 0 && dpa > 0 ? dpa / cot : 0;
 
   // 1) Preço-Teto Projetivo (Bazin) = DPA_proj / DY_exigido
-  const precoTetoBazin = dpa > 0 ? dpa / dyExigido : 0;
+  const precoTetoBazin = !papeisSuspeito && dpa > 0 ? dpa / dyExigido : 0;
   const margemBazin = cot > 0 && precoTetoBazin > 0 ? (precoTetoBazin - cot) / cot : 0;
 
   // 2) & 3) Indicadores que dependem de ROE (opcional)
@@ -600,7 +723,7 @@ function computeGordonValuation(item, settings) {
   let margemGordon = null;
   let gordonValido = false;
 
-  if (hasRoe && roe !== null) {
+  if (!papeisSuspeito && hasRoe && roe !== null) {
     crescNominal = Math.max(0, roe * Math.max(0, 1 - payout));
     rendNominal = crescNominal + dyProj;
     rendReal = (1 + rendNominal) / (1 + ipca) - 1;
@@ -628,18 +751,17 @@ function computeGordonValuation(item, settings) {
     cot > 0 && tetoConservador > 0 ? (tetoConservador - cot) / cot : 0;
 
   // Comparação do retorno Gordon IPCA+ contra o spread real mínimo configurado
-  const gordonMinPct =
-    settings.gordonMinAcoes !== '' &&
-    settings.gordonMinAcoes !== null &&
-    settings.gordonMinAcoes !== undefined
-      ? safeNum(settings.gordonMinAcoes, kReal * 100)
-      : kReal * 100;
-  const passaFiltroGordon = hasRoe && gordonIpcaSheet !== null
-    ? gordonIpcaSheet * 100 >= gordonMinPct
-    : false;
+  const gordonMinParsed = parseOptionalNumber(settings.gordonMinAcoes);
+  const gordonMinPct = gordonMinParsed !== '' ? gordonMinParsed : kReal * 100;
+  const passaFiltroGordon =
+    !papeisSuspeito && hasRoe && gordonIpcaSheet !== null
+      ? gordonIpcaSheet * 100 >= gordonMinPct
+      : false;
 
   let verdict = 'NEUTRO';
-  if (precoTetoBazin <= 0) {
+  if (papeisSuspeito) {
+    verdict = 'CONFERIR PAPÉIS';
+  } else if (precoTetoBazin <= 0) {
     verdict = 'SEM TETO';
   } else if (margemBazin >= 0.2 && (!hasRoe || passaFiltroGordon)) {
     verdict = 'FORTE COMPRA';
@@ -650,6 +772,8 @@ function computeGordonValuation(item, settings) {
   }
 
   return {
+    papeisSuspeito,
+    usandoDyGlobal,
     hasRoe,
     lpa,
     dpa,
@@ -678,23 +802,17 @@ function computeGordonValuation(item, settings) {
  * Planilha 1 (FIIs): Preço-Teto Projetivo por DY Alvo (DY alvo e P/VP são opcionais).
  */
 function computeFiiValuation(item, settings) {
-  const cot = safeNum(item.cotacao, 0);
-  const divMensal = safeNum(item.divMensalProj, 0);
+  const cot = parseLocaleNumber(item.cotacao, 0);
+  const divMensal = parseLocaleNumber(item.divMensalProj, 0);
   const divAnual = divMensal * 12;
-  const hasCustomDyAlvo =
-    item.dyAlvo !== '' &&
-    item.dyAlvo !== null &&
-    item.dyAlvo !== undefined &&
-    safeNum(item.dyAlvo, 0) > 0;
-  const dyAlvoPct = hasCustomDyAlvo
-    ? safeNum(item.dyAlvo, 9.5)
-    : safeNum(settings.dyAlvoFii, 9.5);
-  const hasPvp =
-    item.pvp !== '' &&
-    item.pvp !== null &&
-    item.pvp !== undefined &&
-    Number.isFinite(parseLocaleNumber(item.pvp, NaN));
-  const pvpVal = hasPvp ? parseLocaleNumber(item.pvp, 1) : null;
+  const globalDyAlvoPct = Math.max(parseLocaleNumber(settings.dyAlvoFii, 9.5), 0.1);
+  const useGlobalDy = settings.usarDyGlobalFiis !== false;
+  const customDyParsed = parseOptionalNumber(item.dyAlvo);
+  const hasCustomDyAlvo = !useGlobalDy && customDyParsed !== '' && customDyParsed > 0;
+  const dyAlvoPct = hasCustomDyAlvo ? customDyParsed : globalDyAlvoPct;
+  const pvpParsed = parseOptionalNumber(item.pvp);
+  const hasPvp = pvpParsed !== '';
+  const pvpVal = hasPvp ? pvpParsed : null;
   const dyProjPct = cot > 0 ? (divAnual / cot) * 100 : 0;
   const precoTeto = dyAlvoPct > 0 && divAnual > 0 ? divAnual / (dyAlvoPct / 100) : 0;
   const margemPct = cot > 0 && precoTeto > 0 ? ((precoTeto - cot) / cot) * 100 : 0;
@@ -723,33 +841,64 @@ function extractGoogleSheetId(raw) {
 }
 
 /**
- * Converte percentual/razão vindo de planilha ou input ("40%", "40", "0,40" -> 0.40).
+ * Converte percentual/razão vindo de planilha ou input ("40%", "40", "0,40", "0.40" -> 0.40).
  * Retorna '' quando estiver vazio.
  */
 function parseOptionalRatio(raw) {
   if (raw === '' || raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return '';
+    return Number((raw > 1.5 ? raw / 100 : raw).toFixed(6));
+  }
   const s = String(raw).trim();
   if (!s || s === '-' || s === '—' || /^n\/?a$/i.test(s)) return '';
   let n = parseLocaleNumber(s, NaN);
   if (!Number.isFinite(n)) return '';
   if (s.includes('%') || n > 1.5) n /= 100;
-  return Number(n.toFixed(4));
+  return Number(n.toFixed(6));
 }
 
-function parseOptionalNumber(raw) {
+function parseOptionalNumber(raw, options = {}) {
   if (raw === '' || raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : '';
   const s = String(raw).trim();
   if (!s || s === '-' || s === '—' || /^n\/?a$/i.test(s)) return '';
-  const n = parseLocaleNumber(s, NaN);
+  const n = parseLocaleNumber(s, NaN, options);
   return Number.isFinite(n) ? n : '';
 }
 
 /**
- * Parser CSV RFC-4180 (suporta campos entre aspas com vírgula interna, ex.: "R$ 1.234,56").
+ * Detecta o separador mais provável fora de aspas (TAB, ';' ou ',').
  */
-function parseCsvMatrix(text) {
+function detectDelimiter(text) {
+  const firstLine = String(text || '')
+    .split(/\r?\n/)
+    .find((l) => l.trim().length > 0) || '';
+  let inQuotes = false;
+  let tabs = 0;
+  let semis = 0;
+  let commas = 0;
+  for (let i = 0; i < firstLine.length; i += 1) {
+    const ch = firstLine[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes) {
+      if (ch === '\t') tabs += 1;
+      else if (ch === ';') semis += 1;
+      else if (ch === ',') commas += 1;
+    }
+  }
+  if (tabs >= semis && tabs >= commas && tabs > 0) return '\t';
+  if (semis >= commas && semis > 0) return ';';
+  return ',';
+}
+
+/**
+ * Parser RFC-4180 multi-delimitador (',' | ';' | TAB) — preserva números BR entre aspas ("R$ 1.234,56").
+ */
+function parseDelimitedMatrix(text, forcedSep = null) {
   const src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   if (!src.trim()) return [];
+  const sep = forcedSep || detectDelimiter(src);
   const rows = [];
   let row = [];
   let cell = '';
@@ -769,7 +918,7 @@ function parseCsvMatrix(text) {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === sep) {
       row.push(cell.trim());
       cell = '';
     } else if (ch === '\n') {
@@ -787,32 +936,111 @@ function parseCsvMatrix(text) {
 }
 
 /**
- * Busca uma aba de Google Sheets via endpoint público gviz/tq CSV
- * com fallback automático via JSONP (útil caso CORS bloqueie redirect).
+ * Helpers para ler células do Google Visualization JSON mantendo valor bruto (`v`) e formatado (`f`).
  */
-async function fetchGoogleSheetMatrix(sheetIdOrUrl, sheetName) {
+function extractCellText(cell) {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'string' || typeof cell === 'number') return String(cell).trim();
+  if (cell.f !== undefined && cell.f !== null && cell.f !== '') return String(cell.f).trim();
+  if (cell.v !== undefined && cell.v !== null) return String(cell.v).trim();
+  return String(cell.raw || '').trim();
+}
+
+function extractCellNumber(cell, fallback = 0, options = {}) {
+  if (cell === null || cell === undefined) return fallback;
+  if (typeof cell === 'number') return Number.isFinite(cell) ? cell : fallback;
+  if (typeof cell === 'string') return parseLocaleNumber(cell, fallback, options);
+  // Prioriza cell.v numérico puro: elimina erros de ponto/vírgula de milhar (ex.: Nº de Papéis)!
+  if (typeof cell.v === 'number' && Number.isFinite(cell.v)) return cell.v;
+  const str = cell.f || cell.raw || (cell.v !== null && cell.v !== undefined ? String(cell.v) : '');
+  return parseLocaleNumber(str, fallback, options);
+}
+
+function extractCellRatio(cell) {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'number' || typeof cell === 'string') return parseOptionalRatio(cell);
+  if (typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+    const fmt = String(cell.f || '');
+    if (fmt.includes('%')) return Number(cell.v.toFixed(6));
+    return cell.v > 1.5 ? Number((cell.v / 100).toFixed(6)) : Number(cell.v.toFixed(6));
+  }
+  const str = cell.f || cell.raw || (cell.v !== null && cell.v !== undefined ? String(cell.v) : '');
+  return parseOptionalRatio(str);
+}
+
+function extractCellPercentPoints(cell) {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'object' && typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+    const fmt = String(cell.f || '');
+    if (fmt.includes('%')) return Number((cell.v * 100).toFixed(2));
+    if (cell.v > 0 && cell.v < 1) return Number((cell.v * 100).toFixed(2));
+    return Number(cell.v.toFixed(2));
+  }
+  const str = extractCellText(cell);
+  const n = parseOptionalNumber(str);
+  if (n === '') return '';
+  if (str.includes('%')) return Number(n.toFixed(2));
+  return n > 0 && n < 1 ? Number((n * 100).toFixed(2)) : Number(n.toFixed(2));
+}
+
+function extractCellOptionalNumber(cell, options = {}) {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell === 'object' && typeof cell.v === 'number' && Number.isFinite(cell.v)) return cell.v;
+  return parseOptionalNumber(extractCellText(cell), options);
+}
+
+/**
+ * Executa consulta Google Visualization (`gviz/tq?tqx=out:json`) com suporte a
+ * filtro SQL no servidor (`tqQuery`) e fallback automático JSONP caso CORS bloqueie.
+ * Retorna `{ headers, colIds, rows }` preservando `v` (número bruto) e `f` (texto formatado).
+ */
+async function queryGoogleSheetGviz(sheetIdOrUrl, sheetName, tqQuery = '') {
   const sheetId = extractGoogleSheetId(sheetIdOrUrl);
   if (!sheetId) throw new Error('ID da planilha vazio');
   const encTab = encodeURIComponent(String(sheetName || '').trim());
+  const encTq = tqQuery ? `&tq=${encodeURIComponent(tqQuery)}` : '';
 
-  // Tentativa 1: fetch CSV direto (gviz/tq)
+  const parsePayload = (payload) => {
+    if (!payload || payload.status === 'error') {
+      const msg =
+        payload?.errors?.[0]?.detailed_message ||
+        payload?.errors?.[0]?.message ||
+        'Aba não encontrada ou planilha sem acesso público';
+      throw new Error(msg);
+    }
+    const table = payload.table || {};
+    const headers = (table.cols || []).map((c) => String(c?.label || '').trim());
+    const colIds = (table.cols || []).map((c) => String(c?.id || '').trim().toUpperCase());
+    const rows = (table.rows || []).map((r) =>
+      (r?.c || []).map((cell) => {
+        if (!cell) return { v: null, f: '', raw: '' };
+        const hasV = cell.v !== undefined && cell.v !== null;
+        const f = cell.f !== undefined && cell.f !== null ? String(cell.f).trim() : '';
+        const raw = typeof cell.v === 'number' ? String(cell.v) : f || (hasV ? String(cell.v).trim() : '');
+        return { v: hasV ? cell.v : null, f, raw };
+      })
+    );
+    return { headers, colIds, rows };
+  };
+
+  // Tentativa 1: fetch JSON direto
   try {
-    const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encTab}`;
-    const res = await fetchWithTimeout(csvUrl, { cache: 'no-store' }, 10000);
+    const jsonUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encTab}${encTq}`;
+    const res = await fetchWithTimeout(jsonUrl, { cache: 'no-store' }, 10000);
     if (res.ok) {
       const txt = await res.text();
       if (/^\s*<!doctype|^\s*<html/i.test(txt)) {
         throw new Error('PLANILHA_PRIVADA');
       }
-      const matrix = parseCsvMatrix(txt);
-      if (matrix.length > 0) return matrix;
+      const match = txt.match(/google\.visualization\.Query\.setResponse\(([\s\S]+)\);?\s*$/);
+      if (match) return parsePayload(JSON.parse(match[1]));
     }
   } catch (err) {
     if (err?.message === 'PLANILHA_PRIVADA') throw err;
     // segue para fallback JSONP
   }
 
-  // Tentativa 2: JSONP via <script> (contorna restrições de CORS em previews)
+  // Tentativa 2: JSONP via <script> (contorna CORS em previews/navegador)
   if (typeof document !== 'undefined') {
     return await new Promise((resolve, reject) => {
       const cbName = `__gvizCb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -841,22 +1069,7 @@ async function fetchGoogleSheetMatrix(sheetIdOrUrl, sheetName) {
         clearTimeout(timer);
         cleanup();
         try {
-          if (!payload || payload.status === 'error') {
-            reject(new Error('Aba não encontrada ou planilha sem acesso público'));
-            return;
-          }
-          const table = payload.table;
-          const headers = (table?.cols || []).map((c) => String(c?.label || '').trim());
-          const body = (table?.rows || []).map((r) =>
-            (r?.c || []).map((cell) => {
-              if (!cell) return '';
-              if (cell.f !== undefined && cell.f !== null && cell.f !== '') return String(cell.f).trim();
-              if (cell.v !== undefined && cell.v !== null) return String(cell.v).trim();
-              return '';
-            })
-          );
-          const matrix = headers.some(Boolean) ? [headers, ...body] : body;
-          resolve(matrix);
+          resolve(parsePayload(payload));
         } catch (e) {
           reject(e);
         }
@@ -867,10 +1080,10 @@ async function fetchGoogleSheetMatrix(sheetIdOrUrl, sheetName) {
         finished = true;
         clearTimeout(timer);
         cleanup();
-        reject(new Error('Não foi possível acessar a planilha (verifique se está compartilhada como pública)'));
+        reject(new Error('Não foi possível acessar a planilha (verifique compartilhamento público e nome da aba)'));
       };
 
-      script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json;responseHandler=${cbName}&sheet=${encTab}`;
+      script.src = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json;responseHandler=${cbName}&sheet=${encTab}${encTq}`;
       document.head.appendChild(script);
     });
   }
@@ -879,43 +1092,143 @@ async function fetchGoogleSheetMatrix(sheetIdOrUrl, sheetName) {
 }
 
 /**
- * Mapeia Planilha 2 -> aba "2026":
- * Col A (0): Ticker | Col B (1): Cotação | Col C (2): Lucro Projetado | Col D (3): Nº Papéis | Col F (5): Payout
- * Detecta opcionalmente ROE, Setor e DY Exigido pelos títulos do cabeçalho.
+ * Busca SOMENTE os tickers solicitados na aba do Google Sheets usando cláusula `WHERE`
+ * no servidor (evita sincronizar a planilha inteira e não guarda lixo em memória/Firestore).
  */
-function parseSheetAcoes2026(matrix) {
-  if (!Array.isArray(matrix) || matrix.length === 0) return [];
-  const headerIdx = matrix.findIndex((r) =>
-    r.some((c) => /^(ticker|ativo|c[oó]digo|a[cç][aã]o)$/i.test(String(c || '').trim()))
+async function fetchTargetedTickersFromSheet(sheetId, tabName, rawTickers, selectCols = '*') {
+  const cleanTickers = Array.from(
+    new Set(
+      (rawTickers || [])
+        .map((t) => String(t || '').trim().toUpperCase())
+        .filter((t) => /^[A-Z0-9.]{1,12}$/.test(t))
+    )
   );
-  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
-  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+  if (cleanTickers.length === 0) {
+    return { headers: [], colIds: [], rows: [] };
+  }
+
+  // Divide em lotes de até 18 tickers para respeitar limite de URL
+  const batches = [];
+  for (let i = 0; i < cleanTickers.length; i += 18) {
+    batches.push(cleanTickers.slice(i, i + 18));
+  }
+
+  let headers = [];
+  let colIds = [];
+  const rows = [];
+  let needFallbackScan = false;
+
+  for (const batch of batches) {
+    const whereClause = batch.map((t) => `upper(A) starts with '${t}'`).join(' or ');
+    try {
+      const res = await queryGoogleSheetGviz(
+        sheetId,
+        tabName,
+        `select ${selectCols} where ${whereClause}`
+      );
+      if (headers.length === 0 && res.headers.length > 0) headers = res.headers;
+      if (colIds.length === 0 && res.colIds.length > 0) colIds = res.colIds;
+      if (res.rows.length === 0) {
+        needFallbackScan = true;
+      } else {
+        rows.push(...res.rows);
+      }
+    } catch (err) {
+      if (err?.message === 'PLANILHA_PRIVADA') throw err;
+      needFallbackScan = true;
+    }
+  }
+
+  // Fallback único caso a coluna A tenha espaços iniciais ou tipo misto na planilha
+  // (filtra imediatamente em memória e descarta o restante!)
+  if (needFallbackScan && rows.length < cleanTickers.length) {
+    const full = await queryGoogleSheetGviz(sheetId, tabName, `select ${selectCols}`);
+    const targetSet = new Set(cleanTickers);
+    const matched = full.rows.filter((r) => {
+      const firstToken = extractCellText(r[0]).toUpperCase().split(/[\s\-–]/)[0];
+      return targetSet.has(firstToken);
+    });
+    return {
+      headers: full.headers.length > 0 ? full.headers : headers,
+      colIds: full.colIds.length > 0 ? full.colIds : colIds,
+      rows: matched
+    };
+  }
+
+  return { headers, colIds, rows };
+}
+
+function resolveColIndex(colIds, letter, fallbackIdx) {
+  if (Array.isArray(colIds) && colIds.length > 0) {
+    const idx = colIds.findIndex((id) => String(id).toUpperCase() === letter.toUpperCase());
+    if (idx >= 0) return idx;
+  }
+  return fallbackIdx;
+}
+
+/**
+ * Mapeia Planilha 2 -> aba "2026":
+ * Col A: Ticker | Col B: Cotação | Col C: Lucro Projetado | Col D: Nº Papéis | Col F: Payout
+ * Detecta opcionalmente ROE, Setor e DY Exigido pelos cabeçalhos.
+ * NÃO mascara erro de leitura de Col D com "1" — mantém `papeis: 0` e devolve `papeisRaw`.
+ */
+function parseSheetAcoes2026(result, targetTickers = null) {
+  const { headers = [], colIds = [], rows = [] } = result || {};
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const targetSet = Array.isArray(targetTickers)
+    ? new Set(targetTickers.map((t) => String(t || '').trim().toUpperCase()))
+    : null;
+
+  let headerRow = headers.map((h) => String(h || '').toLowerCase());
+  let startRow = 0;
+  if (!headerRow.some((h) => /ticker|ativo|c[oó]digo|a[cç][aã]o/i.test(h))) {
+    const innerIdx = rows.findIndex((r) =>
+      r.some((c) => /^(ticker|ativo|c[oó]digo|a[cç][aã]o)$/i.test(extractCellText(c)))
+    );
+    if (innerIdx >= 0) {
+      headerRow = rows[innerIdx].map((c) => extractCellText(c).toLowerCase());
+      startRow = innerIdx + 1;
+    }
+  }
+
+  const colA = resolveColIndex(colIds, 'A', 0);
+  const colB = resolveColIndex(colIds, 'B', 1);
+  const colC = resolveColIndex(colIds, 'C', 2);
+  const colD = resolveColIndex(colIds, 'D', 3);
+  const colF = resolveColIndex(colIds, 'F', 5);
 
   const roeCol = headerRow.findIndex((h) => /\broe\b/i.test(h));
   const setorCol = headerRow.findIndex((h) => /setor|segment/i.test(h));
   const dyExigCol = headerRow.findIndex((h) => /dy.*(exig|alvo|min)|yield.*(exig|alvo)/i.test(h));
+  const sharesHeaderCol = headerRow.findIndex((h) =>
+    /pap[eé]is|n[º°o\.]?\s*(de\s*)?(a[cç][oõ]es|pap[eé]is)|qtd.*a[cç][oõ]es|shares/i.test(h)
+  );
 
   const seen = new Set();
   const out = [];
-  for (let i = startRow; i < matrix.length; i += 1) {
-    const r = matrix[i] || [];
-    const rawTicker = String(r[0] || '').trim().toUpperCase();
-    if (!rawTicker || rawTicker.length > 10 || /\s/.test(rawTicker)) continue;
+  for (let i = startRow; i < rows.length; i += 1) {
+    const r = rows[i] || [];
+    const rawTickerCell = extractCellText(r[colA]).toUpperCase();
+    const rawTicker = rawTickerCell.split(/[\s\-–]/)[0];
+    if (!rawTicker || rawTicker.length > 10) continue;
     if (/^(TICKER|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|A[CÇ][AÃ]O|C[OÓ]DIGO)$/i.test(rawTicker)) continue;
     if (!/^[A-Z0-9]{4,8}$/.test(rawTicker)) continue;
+    if (targetSet && !targetSet.has(rawTicker)) continue;
     if (seen.has(rawTicker)) continue;
 
-    const cotacao = parseLocaleNumber(r[1], 0);
-    const lucroProj = parseLocaleNumber(r[2], 0);
-    const papeis = parseLocaleNumber(r[3], 0);
-    const payout = parseOptionalRatio(r[5]);
-    const roe = roeCol >= 0 ? parseOptionalRatio(r[roeCol]) : '';
-    const setor = setorCol >= 0 ? String(r[setorCol] || '').trim() : '';
-    const dyExigidoRaw = dyExigCol >= 0 ? parseOptionalNumber(r[dyExigCol]) : '';
-    const dyExigido =
-      dyExigidoRaw !== '' && dyExigidoRaw > 0 && dyExigidoRaw < 1
-        ? Number((dyExigidoRaw * 100).toFixed(2))
-        : dyExigidoRaw;
+    const cotacao = extractCellNumber(r[colB], 0);
+    const lucroProj = extractCellNumber(r[colC], 0);
+    // Col D prioritária para Nº de Papéis (usa cell.v numérico puro ou milhar BR/US)
+    let papeis = extractCellNumber(r[colD], 0, { integerHint: true });
+    if (papeis <= 0 && sharesHeaderCol >= 0 && sharesHeaderCol !== colD) {
+      papeis = extractCellNumber(r[sharesHeaderCol], 0, { integerHint: true });
+    }
+    const papeisRaw = extractCellText(r[colD]);
+    const payout = extractCellRatio(r[colF]);
+    const roe = roeCol >= 0 ? extractCellRatio(r[roeCol]) : '';
+    const setor = setorCol >= 0 ? extractCellText(r[setorCol]) : '';
+    const dyExigido = dyExigCol >= 0 ? extractCellPercentPoints(r[dyExigCol]) : '';
 
     if (cotacao <= 0 && lucroProj <= 0) continue;
     seen.add(rawTicker);
@@ -923,7 +1236,8 @@ function parseSheetAcoes2026(matrix) {
       ticker: rawTicker,
       cotacao,
       lucroProj,
-      papeis: papeis > 0 ? papeis : 1,
+      papeis,
+      papeisRaw,
       payout: payout !== '' ? payout : 0.5,
       roe,
       setor,
@@ -935,17 +1249,32 @@ function parseSheetAcoes2026(matrix) {
 
 /**
  * Mapeia Planilha 1 -> aba "Aportes" (FIIs):
- * Col A (0): Ticker | Col D (3): Cotação
+ * Col A: Ticker | Col D: Cotação
  * Detecta opcionalmente Último Dividendo, DY Alvo, P/VP e Segmento pelo cabeçalho.
  */
-function parseSheetFiisAportes(matrix) {
-  if (!Array.isArray(matrix) || matrix.length === 0) return [];
-  const headerIdx = matrix.findIndex((r) =>
-    r.some((c) => /^(ticker|fii|fundo|ativo|c[oó]digo)$/i.test(String(c || '').trim()))
-  );
-  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
-  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+function parseSheetFiisAportes(result, targetTickers = null) {
+  const { headers = [], colIds = [], rows = [] } = result || {};
+  if (!Array.isArray(rows) || rows.length === 0) return [];
 
+  const targetSet = Array.isArray(targetTickers)
+    ? new Set(targetTickers.map((t) => String(t || '').trim().toUpperCase()))
+    : null;
+
+  let headerRow = headers.map((h) => String(h || '').toLowerCase());
+  let startRow = 0;
+  if (!headerRow.some((h) => /ticker|fii|fundo|ativo|c[oó]digo/i.test(h))) {
+    const innerIdx = rows.findIndex((r) =>
+      r.some((c) => /^(ticker|fii|fundo|ativo|c[oó]digo)$/i.test(extractCellText(c)))
+    );
+    if (innerIdx >= 0) {
+      headerRow = rows[innerIdx].map((c) => extractCellText(c).toLowerCase());
+      startRow = innerIdx + 1;
+    }
+  }
+
+  const colA = resolveColIndex(colIds, 'A', 0);
+  const colD = resolveColIndex(colIds, 'D', 3);
+  const cotHeaderCol = headerRow.findIndex((h) => /cota[cç][aã]o|pre[cç]o|atual/i.test(h));
   const divCol = headerRow.findIndex((h) =>
     /[uú]lt.*(div|rend)|div.*(mens|m[eê]s|pago|proj|atual)|rendiment|provent|dpa/i.test(h)
   );
@@ -955,20 +1284,26 @@ function parseSheetFiisAportes(matrix) {
 
   const seen = new Set();
   const out = [];
-  for (let i = startRow; i < matrix.length; i += 1) {
-    const r = matrix[i] || [];
-    const rawTicker = String(r[0] || '').trim().toUpperCase();
-    if (!rawTicker || rawTicker.length > 12 || /\s/.test(rawTicker)) continue;
+  for (let i = startRow; i < rows.length; i += 1) {
+    const r = rows[i] || [];
+    const rawCell = extractCellText(r[colA]).toUpperCase();
+    const tickerMatch = rawCell.match(/^([A-Z]{4}\d{1,2}[A-Z]?)/);
+    const rawTicker = tickerMatch ? tickerMatch[1] : rawCell.split(/[\s\-–]/)[0];
+    if (!rawTicker || rawTicker.length > 12) continue;
     if (/^(TICKER|FII|FUNDO|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|C[OÓ]DIGO|SUBTOTAL)$/i.test(rawTicker)) continue;
     if (!/^[A-Z]{4}\d{1,2}[A-Z]?$/.test(rawTicker)) continue;
+    if (targetSet && !targetSet.has(rawTicker)) continue;
     if (seen.has(rawTicker)) continue;
 
-    const cotacao = parseLocaleNumber(r[3], 0);
-    let divMensalProj = divCol >= 0 ? parseLocaleNumber(r[divCol], 0) : 0;
-    // Se não achou cabeçalho explícito de dividendo, procura valor coerente (0 < d < 5% da cotação) nas cols B/C/E/F
+    let cotacao = extractCellNumber(r[colD], 0);
+    if (cotacao <= 0 && cotHeaderCol >= 0) {
+      cotacao = extractCellNumber(r[cotHeaderCol], 0);
+    }
+
+    let divMensalProj = divCol >= 0 ? extractCellNumber(r[divCol], 0) : 0;
     if (divCol < 0 && cotacao > 0) {
       for (const idx of [4, 2, 5, 6, 1]) {
-        const cand = parseLocaleNumber(r[idx], 0);
+        const cand = extractCellNumber(r[idx], 0);
         if (cand > 0 && cand <= cotacao * 0.05) {
           divMensalProj = cand;
           break;
@@ -976,10 +1311,9 @@ function parseSheetFiisAportes(matrix) {
       }
     }
 
-    let dyAlvo = dyAlvoCol >= 0 ? parseOptionalNumber(r[dyAlvoCol]) : '';
-    if (dyAlvo !== '' && dyAlvo > 0 && dyAlvo < 1) dyAlvo = Number((dyAlvo * 100).toFixed(2));
-    const pvp = pvpCol >= 0 ? parseOptionalNumber(r[pvpCol]) : '';
-    const segmento = segCol >= 0 ? String(r[segCol] || '').trim() : '';
+    const dyAlvo = dyAlvoCol >= 0 ? extractCellPercentPoints(r[dyAlvoCol]) : '';
+    const pvp = pvpCol >= 0 ? extractCellOptionalNumber(r[pvpCol]) : '';
+    const segmento = segCol >= 0 ? extractCellText(r[segCol]) : '';
 
     if (cotacao <= 0) continue;
     seen.add(rawTicker);
@@ -997,31 +1331,50 @@ function parseSheetFiisAportes(matrix) {
 
 /**
  * Mapeia Planilha 1 -> aba "ETFs":
- * Col A (0): Ticker | Col B (1): Preço (US$)
+ * Col A: Ticker | Col B: Preço (US$)
  */
-function parseSheetEtfs(matrix) {
-  if (!Array.isArray(matrix) || matrix.length === 0) return [];
-  const headerIdx = matrix.findIndex((r) =>
-    r.some((c) => /^(ticker|etf|ativo|c[oó]digo)$/i.test(String(c || '').trim()))
-  );
-  const headerRow = headerIdx >= 0 ? matrix[headerIdx].map((h) => String(h || '').toLowerCase()) : matrix[0].map((h) => String(h || '').toLowerCase());
-  const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+function parseSheetEtfs(result, targetTickers = null) {
+  const { headers = [], colIds = [], rows = [] } = result || {};
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const targetSet = Array.isArray(targetTickers)
+    ? new Set(targetTickers.map((t) => String(t || '').trim().toUpperCase()))
+    : null;
+
+  let headerRow = headers.map((h) => String(h || '').toLowerCase());
+  let startRow = 0;
+  if (!headerRow.some((h) => /ticker|etf|ativo|c[oó]digo/i.test(h))) {
+    const innerIdx = rows.findIndex((r) =>
+      r.some((c) => /^(ticker|etf|ativo|c[oó]digo)$/i.test(extractCellText(c)))
+    );
+    if (innerIdx >= 0) {
+      headerRow = rows[innerIdx].map((c) => extractCellText(c).toLowerCase());
+      startRow = innerIdx + 1;
+    }
+  }
+
+  const colA = resolveColIndex(colIds, 'A', 0);
+  const colB = resolveColIndex(colIds, 'B', 1);
+  const priceHeaderCol = headerRow.findIndex((h) => /pre[cç]o|cota[cç][aã]o|usd|price|valor/i.test(h));
   const dyCol = headerRow.findIndex((h) => /\bdy\b|yield/i.test(h));
 
   const seen = new Set();
   const out = [];
-  for (let i = startRow; i < matrix.length; i += 1) {
-    const r = matrix[i] || [];
-    const rawTicker = String(r[0] || '').trim().toUpperCase();
-    if (!rawTicker || rawTicker.length > 10 || /\s/.test(rawTicker)) continue;
+  for (let i = startRow; i < rows.length; i += 1) {
+    const r = rows[i] || [];
+    const rawTicker = extractCellText(r[colA]).toUpperCase().split(/[\s\-–]/)[0];
+    if (!rawTicker || rawTicker.length > 10) continue;
     if (/^(TICKER|ETF|ATIVO|TOTAL|M[EÉ]DIA|RESUMO|C[OÓ]DIGO)$/i.test(rawTicker)) continue;
     if (!/^[A-Z0-9.]{1,10}$/.test(rawTicker)) continue;
+    if (targetSet && !targetSet.has(rawTicker)) continue;
     if (seen.has(rawTicker)) continue;
 
-    const cotacaoUsd = parseLocaleNumber(r[1], 0);
+    let cotacaoUsd = extractCellNumber(r[colB], 0);
+    if (cotacaoUsd <= 0 && priceHeaderCol >= 0) {
+      cotacaoUsd = extractCellNumber(r[priceHeaderCol], 0);
+    }
     if (cotacaoUsd <= 0) continue;
-    let dy = dyCol >= 0 ? parseOptionalNumber(r[dyCol]) : '';
-    if (dy !== '' && dy > 0 && dy < 0.2) dy = Number((dy * 100).toFixed(2));
+    const dy = dyCol >= 0 ? extractCellPercentPoints(r[dyCol]) : '';
 
     seen.add(rawTicker);
     out.push({
@@ -1034,138 +1387,50 @@ function parseSheetEtfs(matrix) {
 }
 
 /**
- * Distribuição de compras iguais com reaproveitamento iterativo das sobras:
- * 1) Compra todas igualmente (ou proporcional à Margem de Segurança).
- * 2) Com o dinheiro que sobrar, vai comprando +1 cota de cada ativo que couber no saldo,
- *    sempre priorizando quem recebeu menos até sobrar o mínimo possível.
- * O resto final (menor que a cota mais barata) vai para o Tesouro Direto.
- */
-function allocateEqualWithLeftover(items, budget, mode = 'igual') {
-  const valid = items.filter((it) => safeNum(it.cotacao, 0) > 0);
-  if (valid.length === 0 || budget <= 0) {
-    return { allocations: [], gastoTotal: 0, sobra: Math.max(0, budget) };
-  }
-
-  const sumWeight = valid.reduce((acc, it) => acc + Math.max(0.1, safeNum(it.weightScore, 1)), 0);
-  const work = valid.map((it) => {
-    const ratio =
-      mode === 'ms' && sumWeight > 0
-        ? Math.max(0.1, safeNum(it.weightScore, 1)) / sumWeight
-        : 1 / valid.length;
-    const alocadoIdeal = budget * ratio;
-    const cotasBase = Math.floor(alocadoIdeal / it.cotacao);
-    const gastoBase = cotasBase * it.cotacao;
-    return {
-      ...it,
-      weightPct: ratio * 100,
-      alocado: alocadoIdeal,
-      cotasBase,
-      cotasExtras: 0,
-      cotas: cotasBase,
-      gasto: gastoBase
-    };
-  });
-
-  let remaining = budget - work.reduce((acc, it) => acc + it.gasto, 0);
-  const minPrice = Math.min(...work.map((it) => it.cotacao));
-
-  // Passo 2: round-robin / equalização até sobrar menos que o preço da cota mais barata
-  let guard = 0;
-  while (remaining + 0.0001 >= minPrice && guard < 5000) {
-    guard += 1;
-    const affordable = work.filter((it) => it.cotacao <= remaining + 0.0001);
-    if (affordable.length === 0) break;
-
-    if (mode === 'ms') {
-      // Escolhe quem está mais abaixo do seu peso ideal
-      affordable.sort((a, b) => {
-        const gapA = a.alocado - a.gasto;
-        const gapB = b.alocado - b.gasto;
-        if (Math.abs(gapB - gapA) > 0.01) return gapB - gapA;
-        return safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0);
-      });
-    } else {
-      // Escolhe quem teve o MENOR gasto até agora (mantém todas as compras o mais iguais possível)
-      affordable.sort((a, b) => {
-        if (Math.abs(a.gasto - b.gasto) > 0.01) return a.gasto - b.gasto;
-        if (Math.abs(safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0)) > 0.01) {
-          return safeNum(b.weightScore, 0) - safeNum(a.weightScore, 0);
-        }
-        return a.cotacao - b.cotacao;
-      });
-    }
-
-    const pick = affordable[0];
-    pick.cotas += 1;
-    pick.cotasExtras += 1;
-    pick.gasto += pick.cotacao;
-    remaining -= pick.cotacao;
-  }
-
-  const gastoTotal = work.reduce((acc, it) => acc + it.gasto, 0);
-  return {
-    allocations: work,
-    gastoTotal,
-    sobra: Math.max(0, budget - gastoTotal)
-  };
-}
-
-/**
- * Parser CSV/Sheets Planilha 1 (Ações):
+ * Parser CSV/Sheets Planilha 2 (Ações) — RFC-4180 (suporta números BR entre aspas, "." e "," livremente):
  * TICKER,SETOR,COTACAO,LUCRO_PROJ,PAPEIS,PAYOUT[,ROE,DY_EXIGIDO]
  */
 function parseCsvValuationStocks(text) {
-  const lines = String(text || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const matrix = parseDelimitedMatrix(text);
   const parsed = [];
-  for (const line of lines) {
-    if (/^(ticker|ativo|c[oó]digo)[\s,;\t]/i.test(line)) continue;
-    const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
-    const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+  for (const cols of matrix) {
     if (cols.length < 6) continue;
-    const ticker = cols[0].toUpperCase();
-    if (!ticker) continue;
+    const ticker = String(cols[0] || '').trim().toUpperCase();
+    if (!ticker || /^(ticker|ativo|c[oó]digo|a[cç][aã]o)$/i.test(ticker)) continue;
     const setor = cols[1] || 'Geral';
     const cotacao = parseLocaleNumber(cols[2], 0);
     const lucroProj = parseLocaleNumber(cols[3], 0);
-    const papeis = parseLocaleNumber(cols[4], 1);
+    const papeis = parseLocaleNumber(cols[4], 0, { integerHint: true });
     const payout = parseOptionalRatio(cols[5]);
     const roe = cols[6] !== undefined ? parseOptionalRatio(cols[6]) : '';
-    const dyExigido = cols[7] ? parseOptionalNumber(cols[7]) : '';
+    const dyExigidoRaw = cols[7] !== undefined ? parseOptionalNumber(cols[7]) : '';
+    if (papeis <= 0 && cotacao <= 0) continue;
     parsed.push({
       id: generateId('val'),
       ticker,
       setor,
       cotacao,
       lucroProj,
-      papeis: papeis > 0 ? papeis : 1,
+      papeis,
       payout: payout !== '' ? payout : 0.5,
       roe,
-      dyExigido: dyExigido !== '' && dyExigido > 0 ? dyExigido : 6.0
+      dyExigido: dyExigidoRaw !== '' && dyExigidoRaw > 0 ? dyExigidoRaw : ''
     });
   }
   return parsed;
 }
 
 /**
- * Parser CSV/Sheets Planilha 2 (FIIs):
+ * Parser CSV/Sheets Planilha 1 (FIIs) — RFC-4180:
  * TICKER,SEGMENTO,COTACAO,DIV_MENSAL[,DY_ALVO,PVP]
  */
 function parseCsvValuationFiis(text) {
-  const lines = String(text || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const matrix = parseDelimitedMatrix(text);
   const parsed = [];
-  for (const line of lines) {
-    if (/^(ticker|fii|fundo|c[oó]digo)[\s,;\t]/i.test(line)) continue;
-    const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
-    const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+  for (const cols of matrix) {
     if (cols.length < 4) continue;
-    const ticker = cols[0].toUpperCase();
-    if (!ticker) continue;
+    const ticker = String(cols[0] || '').trim().toUpperCase();
+    if (!ticker || /^(ticker|fii|fundo|c[oó]digo)$/i.test(ticker)) continue;
     const segmento = cols[1] || 'Tijolo';
     const cotacao = parseLocaleNumber(cols[2], 0);
     const divMensalProj = parseLocaleNumber(cols[3], 0);
@@ -1207,6 +1472,9 @@ function normalizeSettings(raw) {
     ...raw,
     criterioRankingAcoes: criterio,
     rateioFiisModo: rateioFiis,
+    usarDyGlobalAcoes: raw.usarDyGlobalAcoes !== false,
+    usarDyGlobalFiis: raw.usarDyGlobalFiis !== false,
+    autoSyncSheets: false,
     sheet1Id: raw.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
     sheet1FiisTab: raw.sheet1FiisTab || DEFAULT_SHEET_CONFIG.sheet1FiisTab,
     sheet1EtfsTab: raw.sheet1EtfsTab || DEFAULT_SHEET_CONFIG.sheet1EtfsTab,
@@ -1263,22 +1531,15 @@ function wipeAllLocalPortfolioStorage(uid) {
 
 /**
  * Parser CSV: TICKER,CLASSE,CORRETORA,QTD,PM,ATUAL,DY,TETO[,MOEDA,SETOR]
+ * Agora usa parseDelimitedMatrix RFC-4180 para suportar números BR entre aspas ("34,50").
  */
 function parseCsvAssets(text) {
-  const lines = String(text || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
+  const matrix = parseDelimitedMatrix(text);
   const parsed = [];
-  for (const line of lines) {
-    if (/^ticker[\s,;\t]/i.test(line)) continue;
-    const sep = line.includes(';') ? ';' : line.includes('\t') ? '\t' : ',';
-    const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+  for (const cols of matrix) {
     if (cols.length < 4) continue;
-
-    const ticker = cols[0].toUpperCase();
-    if (!ticker) continue;
+    const ticker = String(cols[0] || '').trim().toUpperCase();
+    if (!ticker || /^(ticker|ativo|c[oó]digo)$/i.test(ticker)) continue;
     const rawClasse = (cols[1] || 'AÇÃO').toUpperCase();
     const classe = ASSET_CLASSES.includes(rawClasse) ? rawClasse : 'AÇÃO';
     const corretora = cols[2] || 'XP';
@@ -1447,6 +1708,106 @@ function ConfirmModal({ state, onCancel }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Input numérico padronizado para todo o app:
+ * - Aceita livremente "." e "," (BR ou US), R$/US$, %, espaços, sufixos (bi/mi/mil)
+ * - Nunca usa <input type="number"> (evita bloqueio de vírgula/ponto em navegadores PT-BR)
+ * - Preserva o texto digitado enquanto o usuário escreve (ex.: "10," ou "6.")
+ */
+function DecimalInput({
+  value,
+  onValueChange,
+  allowEmpty = true,
+  integerOnly = false,
+  integerHint = false,
+  min,
+  max,
+  className = '',
+  placeholder = '',
+  required = false,
+  title = '',
+  disabled = false,
+  maxDecimals = 6,
+  emitString = false
+}) {
+  const [draft, setDraft] = useState(() => formatNumForInput(value, maxDecimals));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatNumForInput(value, maxDecimals));
+    }
+  }, [value, focused, maxDecimals]);
+
+  const clamp = (num) => {
+    let out = num;
+    if (integerOnly) out = Math.round(out);
+    if (min !== undefined && out < min) out = min;
+    if (max !== undefined && out > max) out = max;
+    return out;
+  };
+
+  const handleChange = (e) => {
+    const raw = e.target.value;
+    setDraft(raw);
+    if (emitString) {
+      onValueChange(raw);
+      return;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (allowEmpty) onValueChange('');
+      return;
+    }
+    if (/[.,]$/.test(trimmed) || trimmed === '-' || trimmed === '+') return;
+    const parsed = parseLocaleNumber(trimmed, NaN, { integerHint: integerOnly || integerHint });
+    if (Number.isFinite(parsed)) {
+      onValueChange(clamp(parsed));
+    }
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if (allowEmpty) {
+        onValueChange('');
+        setDraft('');
+      } else {
+        const fb = min !== undefined ? min : 0;
+        onValueChange(emitString ? String(fb) : fb);
+        setDraft(formatNumForInput(fb, maxDecimals));
+      }
+      return;
+    }
+    const parsed = parseLocaleNumber(trimmed, NaN, { integerHint: integerOnly || integerHint });
+    if (!Number.isFinite(parsed)) {
+      setDraft(formatNumForInput(value, maxDecimals));
+      return;
+    }
+    const finalNum = clamp(parsed);
+    const formatted = formatNumForInput(finalNum, maxDecimals);
+    onValueChange(emitString ? formatted : finalNum);
+    setDraft(formatted);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode={integerOnly ? 'numeric' : 'decimal'}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      placeholder={placeholder}
+      required={required}
+      title={title}
+      disabled={disabled}
+      className={className}
+    />
   );
 }
 
@@ -1782,13 +2143,12 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
           </div>
           <div>
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">Quantidade</label>
-            <input
-              type="text"
-              inputMode="decimal"
+            <DecimalInput
+              emitString
               required
               value={form.qtd}
-              onChange={(e) => setForm((f) => ({ ...f, qtd: e.target.value }))}
-              placeholder="Ex.: 100"
+              onValueChange={(val) => setForm((f) => ({ ...f, qtd: val }))}
+              placeholder="Ex.: 100 ou 0,25"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1796,13 +2156,12 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
               Preço Médio ({form.moeda})
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
+            <DecimalInput
+              emitString
               required
               value={form.pm}
-              onChange={(e) => setForm((f) => ({ ...f, pm: e.target.value }))}
-              placeholder="Ex.: 34,50"
+              onValueChange={(val) => setForm((f) => ({ ...f, pm: val }))}
+              placeholder="Ex.: 34,50 ou 34.50"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1810,13 +2169,12 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
               Cotação Atual ({form.moeda})
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
+            <DecimalInput
+              emitString
               required
               value={form.atual}
-              onChange={(e) => setForm((f) => ({ ...f, atual: e.target.value }))}
-              placeholder="Ex.: 38,20"
+              onValueChange={(val) => setForm((f) => ({ ...f, atual: val }))}
+              placeholder="Ex.: 38,20 ou 38.20"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1824,12 +2182,11 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
               DY Anual (%)
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
+            <DecimalInput
+              emitString
               value={form.dy}
-              onChange={(e) => setForm((f) => ({ ...f, dy: e.target.value }))}
-              placeholder="Ex.: 8,5"
+              onValueChange={(val) => setForm((f) => ({ ...f, dy: val }))}
+              placeholder="Ex.: 8,5 ou 8.5"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1837,12 +2194,11 @@ function AssetModal({ open, initialAsset, usdBrl, onClose, onSave }) {
             <label className="text-[11px] font-semibold uppercase text-slate-400 block mb-1">
               Preço-Teto ({form.moeda})
             </label>
-            <input
-              type="text"
-              inputMode="decimal"
+            <DecimalInput
+              emitString
               value={form.teto}
-              onChange={(e) => setForm((f) => ({ ...f, teto: e.target.value }))}
-              placeholder="Ex.: 40,00"
+              onValueChange={(val) => setForm((f) => ({ ...f, teto: val }))}
+              placeholder="Ex.: 40,00 ou 40.00"
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -1916,9 +2272,10 @@ function CarteiraDanilloInner() {
   const [bonds, setBonds] = useState([]);
   const [valuationItems, setValuationItems] = useState([]);
   const [fiiValuationItems, setFiiValuationItems] = useState([]);
-  const [sheetCatalog, setSheetCatalog] = useState({ acoes: [], fiis: [], etfs: [], lastSync: '', errors: {} });
+  const [sheetStatus, setSheetStatus] = useState({ lastSync: '', lastSummary: '', errors: {} });
+  const [sheetTestInput, setSheetTestInput] = useState({ acao: 'BBSE3', fii: 'XPML11', etf: 'VOO' });
+  const [sheetTestResult, setSheetTestResult] = useState(null);
   const [syncingSheets, setSyncingSheets] = useState(false);
-  const autoSheetSyncDoneRef = useRef(false);
 
   // Filtros do Dashboard
   const [selectedBroker, setSelectedBroker] = useState('TODAS');
@@ -2006,7 +2363,7 @@ function CarteiraDanilloInner() {
     papeis: '',
     payout: '',
     roe: '',
-    dyExigido: '6'
+    dyExigido: ''
   });
 
   const [csvText, setCsvText] = useState('');
@@ -2037,7 +2394,8 @@ function CarteiraDanilloInner() {
     setBonds([]);
     setValuationItems([]);
     setFiiValuationItems([]);
-    setSheetCatalog({ acoes: [], fiis: [], etfs: [], lastSync: '', errors: {} });
+    setSheetStatus({ lastSync: '', lastSummary: '', errors: {} });
+    setSheetTestResult(null);
     setEditingTxId(null);
     setEditingDivId(null);
     setEditingBondId(null);
@@ -2048,7 +2406,6 @@ function CarteiraDanilloInner() {
     setSearchTerm('');
     setCloudError('');
     autoSnapDoneRef.current = false;
-    autoSheetSyncDoneRef.current = false;
     wipeAllLocalPortfolioStorage(uidToWipe || activeUidRef.current);
   }, []);
 
@@ -2105,15 +2462,6 @@ function CarteiraDanilloInner() {
           setBonds(safeReadStorage(nextUser.uid, 'bonds', []));
           setValuationItems(safeReadStorage(nextUser.uid, 'valuation', []));
           setFiiValuationItems(safeReadStorage(nextUser.uid, 'fiis_valuation', []));
-          setSheetCatalog(
-            safeReadStorage(nextUser.uid, 'sheet_catalog', {
-              acoes: [],
-              fiis: [],
-              etfs: [],
-              lastSync: '',
-              errors: {}
-            })
-          );
           setAuthLoading(false);
         },
         (err) => {
@@ -2228,20 +2576,6 @@ function CarteiraDanilloInner() {
       }
     });
 
-    bindDoc('sheet_catalog', (data) => {
-      if (data && typeof data === 'object' && Array.isArray(data.acoes)) {
-        const nextCat = {
-          acoes: data.acoes,
-          fiis: Array.isArray(data.fiis) ? data.fiis : [],
-          etfs: Array.isArray(data.etfs) ? data.etfs : [],
-          lastSync: data.lastSync || '',
-          errors: {}
-        };
-        setSheetCatalog(nextCat);
-        safeWriteStorage(uid, 'sheet_catalog', nextCat);
-      }
-    });
-
     return () => {
       unsubs.forEach((fn) => {
         try {
@@ -2334,243 +2668,404 @@ function CarteiraDanilloInner() {
   }, [clearLocalSessionData, showToast]);
 
   // ============================================================================
-  // SINCRONIZAÇÃO DAS 2 PLANILHAS GOOGLE (AÇÕES 2026 / FIIS APORTES / ETFS)
+  // BUSCA SOB DEMANDA NAS 2 PLANILHAS GOOGLE (SOMENTE OS TICKERS NECESSÁRIOS!)
   // ============================================================================
-  const syncGoogleSheets = useCallback(
+  const fetchOneStockFromSheet = useCallback(
+    async (rawTicker, forceToast = true) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker) {
+        if (forceToast) showToast('Digite o ticker da ação antes de puxar.', 'warning');
+        return false;
+      }
+      setSyncingSheets(true);
+      try {
+        const res = await fetchTargetedTickersFromSheet(
+          settings.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+          settings.sheet2AcoesTab || '2026',
+          [ticker]
+        );
+        const foundList = parseSheetAcoes2026(res, [ticker]);
+        const found = foundList[0];
+        if (!found) {
+          setSheetStatus((prev) => ({
+            ...prev,
+            errors: { ...prev.errors, acoes: `${ticker} não encontrado na aba ${settings.sheet2AcoesTab || '2026'}.` }
+          }));
+          if (forceToast) {
+            showToast(`Ticker ${ticker} não encontrado na Planilha 2 (aba ${settings.sheet2AcoesTab || '2026'}).`, 'warning');
+          }
+          return false;
+        }
+        setValForm((prev) => ({
+          ...prev,
+          ticker: found.ticker,
+          cotacao: found.cotacao > 0 ? formatNumForInput(found.cotacao) : prev.cotacao,
+          lucroProj: found.lucroProj > 0 ? formatNumForInput(found.lucroProj) : prev.lucroProj,
+          papeis: found.papeis > 0 ? formatNumForInput(found.papeis) : '',
+          payout: found.payout !== '' && found.payout !== undefined ? formatNumForInput(found.payout) : prev.payout,
+          roe: found.roe !== '' && found.roe !== undefined ? formatNumForInput(found.roe) : prev.roe,
+          setor: found.setor || prev.setor,
+          dyExigido:
+            settings.usarDyGlobalAcoes === false && found.dyExigido !== '' && found.dyExigido !== undefined
+              ? formatNumForInput(found.dyExigido)
+              : prev.dyExigido
+        }));
+        setSheetStatus((prev) => ({
+          ...prev,
+          lastSync: new Date().toLocaleTimeString('pt-BR'),
+          errors: { ...prev.errors, acoes: '' }
+        }));
+        if (found.papeis <= 0) {
+          setStockLookupHint(`Atenção: Col D (Nº Papéis) de ${found.ticker} veio "${found.papeisRaw || 'vazia'}"`);
+          if (forceToast) {
+            showToast(`Dados de ${found.ticker} puxados, mas confira a Coluna D (Nº Papéis: "${found.papeisRaw || 'vazia'}").`, 'warning');
+          }
+        } else {
+          setStockLookupHint(`Puxado sob demanda: ${found.ticker} (${found.papeis.toLocaleString('pt-BR')} papéis)`);
+          if (forceToast) showToast(`${found.ticker} puxado da Planilha 2!`, 'success');
+        }
+        return true;
+      } catch (err) {
+        const msg = err?.message || 'Erro ao ler Planilha 2';
+        setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, acoes: msg } }));
+        if (forceToast) showToast(`Planilha 2: ${msg}`, 'warning');
+        return false;
+      } finally {
+        setSyncingSheets(false);
+      }
+    },
+    [settings.sheet2Id, settings.sheet2AcoesTab, settings.usarDyGlobalAcoes, showToast]
+  );
+
+  const fetchOneFiiFromSheet = useCallback(
+    async (rawTicker, forceToast = true) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker) {
+        if (forceToast) showToast('Digite o ticker do FII antes de puxar.', 'warning');
+        return false;
+      }
+      setSyncingSheets(true);
+      try {
+        const res = await fetchTargetedTickersFromSheet(
+          settings.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+          settings.sheet1FiisTab || 'Aportes',
+          [ticker]
+        );
+        const foundList = parseSheetFiisAportes(res, [ticker]);
+        const found = foundList[0];
+        if (!found) {
+          setSheetStatus((prev) => ({
+            ...prev,
+            errors: { ...prev.errors, fiis: `${ticker} não encontrado na aba ${settings.sheet1FiisTab || 'Aportes'}.` }
+          }));
+          if (forceToast) {
+            showToast(`FII ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1FiisTab || 'Aportes'}).`, 'warning');
+          }
+          return false;
+        }
+        setFiiForm((prev) => ({
+          ...prev,
+          ticker: found.ticker,
+          cotacao: found.cotacao > 0 ? formatNumForInput(found.cotacao) : prev.cotacao,
+          divMensalProj: found.divMensalProj > 0 ? formatNumForInput(found.divMensalProj) : prev.divMensalProj,
+          dyAlvo:
+            settings.usarDyGlobalFiis === false && found.dyAlvo !== '' && found.dyAlvo !== undefined
+              ? formatNumForInput(found.dyAlvo)
+              : prev.dyAlvo,
+          pvp: found.pvp !== '' && found.pvp !== undefined ? formatNumForInput(found.pvp) : prev.pvp,
+          segmento: found.segmento || prev.segmento
+        }));
+        setSheetStatus((prev) => ({
+          ...prev,
+          lastSync: new Date().toLocaleTimeString('pt-BR'),
+          errors: { ...prev.errors, fiis: '' }
+        }));
+        setFiiLookupHint(`Puxado sob demanda: ${found.ticker}`);
+        if (forceToast) showToast(`${found.ticker} puxado da Planilha 1!`, 'success');
+        return true;
+      } catch (err) {
+        const msg = err?.message || 'Erro ao ler aba Aportes';
+        setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, fiis: msg } }));
+        if (forceToast) showToast(`Planilha 1 (FIIs): ${msg}`, 'warning');
+        return false;
+      } finally {
+        setSyncingSheets(false);
+      }
+    },
+    [settings.sheet1Id, settings.sheet1FiisTab, settings.usarDyGlobalFiis, showToast]
+  );
+
+  const fetchOneEtfFromSheet = useCallback(
+    async (idx, rawTicker, forceToast = true) => {
+      const ticker = String(rawTicker || '').trim().toUpperCase();
+      if (!ticker) return false;
+      setSyncingSheets(true);
+      try {
+        const res = await fetchTargetedTickersFromSheet(
+          settings.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+          settings.sheet1EtfsTab || 'ETFs',
+          [ticker],
+          'A,B,C,D'
+        );
+        const foundList = parseSheetEtfs(res, [ticker]);
+        const found = foundList[0];
+        if (!found) {
+          setSheetStatus((prev) => ({
+            ...prev,
+            errors: { ...prev.errors, etfs: `${ticker} não encontrado na aba ${settings.sheet1EtfsTab || 'ETFs'}.` }
+          }));
+          if (forceToast) {
+            showToast(`ETF ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1EtfsTab || 'ETFs'}).`, 'warning');
+          }
+          return false;
+        }
+        setSettings((prev) => {
+          const nextEtfs = [...(prev.etfsIntConfig || DEFAULT_ETFS_INT)];
+          if (nextEtfs[idx]) {
+            nextEtfs[idx] = {
+              ...nextEtfs[idx],
+              ticker: found.ticker,
+              cotacaoUsd: found.cotacaoUsd,
+              dy: found.dy || nextEtfs[idx].dy || 0
+            };
+          }
+          return { ...prev, etfsIntConfig: nextEtfs };
+        });
+        setSheetStatus((prev) => ({
+          ...prev,
+          lastSync: new Date().toLocaleTimeString('pt-BR'),
+          errors: { ...prev.errors, etfs: '' }
+        }));
+        if (forceToast) showToast(`${found.ticker}: US$ ${found.cotacaoUsd.toFixed(2)} puxado!`, 'success');
+        return true;
+      } catch (err) {
+        const msg = err?.message || 'Erro ao ler aba ETFs';
+        setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, etfs: msg } }));
+        if (forceToast) showToast(`Planilha 1 (ETFs): ${msg}`, 'warning');
+        return false;
+      } finally {
+        setSyncingSheets(false);
+      }
+    },
+    [settings.sheet1Id, settings.sheet1EtfsTab, showToast]
+  );
+
+  const handleRefreshExistingStocksFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
+    const cfg = overrideCfg || settings;
+    const tickers = valuationItems.map((v) => v.ticker).filter(Boolean);
+    if (tickers.length === 0) {
+      if (!silent) showToast('Nenhuma ação na sua lista para atualizar.', 'info');
+      return 0;
+    }
+    setSyncingSheets(true);
+    try {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id,
+        cfg.sheet2AcoesTab || '2026',
+        tickers
+      );
+      const foundList = parseSheetAcoes2026(res, tickers);
+      let updated = 0;
+      let missingShares = 0;
+      const next = valuationItems.map((v) => {
+        const found = foundList.find((s) => s.ticker === v.ticker.toUpperCase());
+        if (!found) return v;
+        updated += 1;
+        if (found.papeis <= 0) missingShares += 1;
+        return {
+          ...v,
+          cotacao: found.cotacao > 0 ? found.cotacao : v.cotacao,
+          lucroProj: found.lucroProj > 0 ? found.lucroProj : v.lucroProj,
+          papeis: found.papeis > 0 ? found.papeis : v.papeis,
+          payout: found.payout !== '' ? found.payout : v.payout,
+          roe: found.roe !== '' ? found.roe : v.roe,
+          setor: found.setor || v.setor
+        };
+      });
+      setValuationItems(next);
+      persistDoc('valuation', { items: next });
+      setSheetStatus((prev) => ({
+        ...prev,
+        lastSync: new Date().toLocaleTimeString('pt-BR'),
+        errors: { ...prev.errors, acoes: missingShares > 0 ? `${missingShares} ação(ões) sem Nº de Papéis na Col D.` : '' }
+      }));
+      if (!silent) {
+        showToast(
+          missingShares > 0
+            ? `${updated} ação(ões) atualizada(s), mas ${missingShares} vieram sem Nº Papéis (Col D).`
+            : `${updated}/${tickers.length} ação(ões) atualizada(s) sob demanda pela Planilha 2!`,
+          missingShares > 0 ? 'warning' : 'success'
+        );
+      }
+      return updated;
+    } catch (err) {
+      const msg = err?.message || 'Falha aba 2026';
+      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, acoes: msg } }));
+      if (!silent) showToast(`Planilha 2: ${msg}`, 'warning');
+      return 0;
+    } finally {
+      setSyncingSheets(false);
+    }
+  }, [settings, valuationItems, persistDoc, showToast]);
+
+  const handleRefreshExistingFiisFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
+    const cfg = overrideCfg || settings;
+    const tickers = fiiValuationItems.map((f) => f.ticker).filter(Boolean);
+    if (tickers.length === 0) {
+      if (!silent) showToast('Nenhum FII na sua lista para atualizar.', 'info');
+      return 0;
+    }
+    setSyncingSheets(true);
+    try {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+        cfg.sheet1FiisTab || 'Aportes',
+        tickers
+      );
+      const foundList = parseSheetFiisAportes(res, tickers);
+      let updated = 0;
+      const next = fiiValuationItems.map((f) => {
+        const found = foundList.find((s) => s.ticker === f.ticker.toUpperCase());
+        if (!found) return f;
+        updated += 1;
+        return {
+          ...f,
+          cotacao: found.cotacao > 0 ? found.cotacao : f.cotacao,
+          divMensalProj: found.divMensalProj > 0 ? found.divMensalProj : f.divMensalProj,
+          pvp: found.pvp !== '' ? found.pvp : f.pvp,
+          segmento: found.segmento || f.segmento
+        };
+      });
+      setFiiValuationItems(next);
+      persistDoc('fiis_valuation', { items: next });
+      setSheetStatus((prev) => ({
+        ...prev,
+        lastSync: new Date().toLocaleTimeString('pt-BR'),
+        errors: { ...prev.errors, fiis: '' }
+      }));
+      if (!silent) {
+        showToast(`${updated}/${tickers.length} FII(s) atualizado(s) sob demanda pela Planilha 1!`, updated > 0 ? 'success' : 'warning');
+      }
+      return updated;
+    } catch (err) {
+      const msg = err?.message || 'Falha aba Aportes';
+      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, fiis: msg } }));
+      if (!silent) showToast(`Planilha 1 (FIIs): ${msg}`, 'warning');
+      return 0;
+    } finally {
+      setSyncingSheets(false);
+    }
+  }, [settings, fiiValuationItems, persistDoc, showToast]);
+
+  const handleRefreshExistingEtfsFromSheet = useCallback(async (overrideCfg = null, silent = false) => {
+    const cfg = overrideCfg || settings;
+    const etfs = cfg.etfsIntConfig || DEFAULT_ETFS_INT;
+    const tickers = etfs.map((e) => e.ticker).filter(Boolean);
+    if (tickers.length === 0) return 0;
+    setSyncingSheets(true);
+    try {
+      const res = await fetchTargetedTickersFromSheet(
+        cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id,
+        cfg.sheet1EtfsTab || 'ETFs',
+        tickers,
+        'A,B,C,D'
+      );
+      const foundList = parseSheetEtfs(res, tickers);
+      let updated = 0;
+      const nextEtfs = etfs.map((etf) => {
+        const found = foundList.find((e) => e.ticker === etf.ticker.toUpperCase());
+        if (!found) return etf;
+        updated += 1;
+        return { ...etf, cotacaoUsd: found.cotacaoUsd, dy: found.dy || etf.dy || 0 };
+      });
+      const nextSettings = { ...cfg, etfsIntConfig: nextEtfs };
+      setSettings(nextSettings);
+      persistDoc('settings', nextSettings);
+      setSheetStatus((prev) => ({
+        ...prev,
+        lastSync: new Date().toLocaleTimeString('pt-BR'),
+        errors: { ...prev.errors, etfs: '' }
+      }));
+      if (!silent) {
+        showToast(`${updated}/${tickers.length} ETF(s) atualizado(s) em US$ pela Planilha 1!`, updated > 0 ? 'success' : 'warning');
+      }
+      return updated;
+    } catch (err) {
+      const msg = err?.message || 'Falha aba ETFs';
+      setSheetStatus((prev) => ({ ...prev, errors: { ...prev.errors, etfs: msg } }));
+      if (!silent) showToast(`Planilha 1 (ETFs): ${msg}`, 'warning');
+      return 0;
+    } finally {
+      setSyncingSheets(false);
+    }
+  }, [settings, persistDoc, showToast]);
+
+  // Atualiza SOMENTE os ativos já cadastrados na sua lista (zero leitura de tickers não usados)
+  const syncOnlyMyTrackedAssets = useCallback(
     async (silent = false, overrideConfig = null) => {
       const cfg = overrideConfig || settings;
       setSyncingSheets(true);
-      const errors = {};
-      let nextAcoes = sheetCatalog.acoes;
-      let nextFiis = sheetCatalog.fiis;
-      let nextEtfs = sheetCatalog.etfs;
-
-      const [resAcoes, resFiis, resEtfs] = await Promise.allSettled([
-        fetchGoogleSheetMatrix(cfg.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id, cfg.sheet2AcoesTab || '2026'),
-        fetchGoogleSheetMatrix(cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id, cfg.sheet1FiisTab || 'Aportes'),
-        fetchGoogleSheetMatrix(cfg.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id, cfg.sheet1EtfsTab || 'ETFs')
+      const [uA, uF, uE] = await Promise.all([
+        valuationItems.length > 0 ? handleRefreshExistingStocksFromSheet(cfg, true) : Promise.resolve(0),
+        fiiValuationItems.length > 0 ? handleRefreshExistingFiisFromSheet(cfg, true) : Promise.resolve(0),
+        (cfg.etfsIntConfig || []).length > 0 ? handleRefreshExistingEtfsFromSheet(cfg, true) : Promise.resolve(0)
       ]);
-
-      if (resAcoes.status === 'fulfilled') {
-        nextAcoes = parseSheetAcoes2026(resAcoes.value);
-      } else {
-        errors.acoes = resAcoes.reason?.message || 'Falha aba 2026';
-      }
-
-      if (resFiis.status === 'fulfilled') {
-        nextFiis = parseSheetFiisAportes(resFiis.value);
-      } else {
-        errors.fiis = resFiis.reason?.message || 'Falha aba Aportes';
-      }
-
-      if (resEtfs.status === 'fulfilled') {
-        nextEtfs = parseSheetEtfs(resEtfs.value);
-      } else {
-        errors.etfs = resEtfs.reason?.message || 'Falha aba ETFs';
-      }
-
-      const okCount = [resAcoes, resFiis, resEtfs].filter((r) => r.status === 'fulfilled').length;
-      const nextCat = {
-        acoes: nextAcoes,
-        fiis: nextFiis,
-        etfs: nextEtfs,
-        lastSync: okCount > 0 ? new Date().toLocaleString('pt-BR') : sheetCatalog.lastSync,
-        errors
-      };
-      setSheetCatalog(nextCat);
-
-      if (okCount > 0 && user) {
-        safeWriteStorage(user.uid, 'sheet_catalog', nextCat);
-        persistDoc('sheet_catalog', {
-          acoes: nextAcoes,
-          fiis: nextFiis,
-          etfs: nextEtfs,
-          lastSync: nextCat.lastSync
-        });
-      }
-
+      const summary = `${uA} ação(ões) • ${uF} FII(s) • ${uE} ETF(s)`;
+      setSheetStatus((prev) => ({
+        ...prev,
+        lastSync: new Date().toLocaleTimeString('pt-BR'),
+        lastSummary: summary
+      }));
       setSyncingSheets(false);
       if (!silent) {
-        if (okCount === 3) {
-          showToast(
-            `Planilhas sincronizadas: ${nextAcoes.length} ações, ${nextFiis.length} FIIs e ${nextEtfs.length} ETFs!`,
-            'success'
-          );
-        } else if (okCount > 0) {
-          showToast(
-            `Sincronização parcial (${okCount}/3). Confira o compartilhamento público das abas com erro.`,
-            'warning'
-          );
+        if (uA + uF + uE > 0) {
+          showToast(`Atualizado sob demanda: ${summary}!`, 'success');
         } else {
-          showToast(
-            'Não foi possível ler as planilhas do Google. Deixe-as como "Qualquer pessoa com o link pode visualizar" ou cole os dados em Importar 2 Planilhas.',
-            'warning'
-          );
+          showToast('Nenhum ativo encontrado nas abas configuradas. Use "Testar 1 Ticker" em Planilhas Google / CSV.', 'warning');
         }
       }
-      return nextCat;
     },
-    [settings, sheetCatalog, user, persistDoc, showToast]
+    [settings, valuationItems.length, fiiValuationItems.length, handleRefreshExistingStocksFromSheet, handleRefreshExistingFiisFromSheet, handleRefreshExistingEtfsFromSheet, showToast]
   );
 
-  // Auto-sincroniza silenciosamente 1x após login quando catálogo estiver vazio
-  useEffect(() => {
-    if (!user || settings.autoSyncSheets === false || autoSheetSyncDoneRef.current) return;
-    if (sheetCatalog.acoes.length > 0 && sheetCatalog.fiis.length > 0 && sheetCatalog.etfs.length > 0) {
-      autoSheetSyncDoneRef.current = true;
-      return;
-    }
-    autoSheetSyncDoneRef.current = true;
-    syncGoogleSheets(true);
-  }, [user, settings.autoSyncSheets, sheetCatalog.acoes.length, sheetCatalog.fiis.length, sheetCatalog.etfs.length, syncGoogleSheets]);
-
-  // Helpers de auto-preenchimento por ticker a partir das 2 planilhas
-  const applyStockFromSheet = useCallback(
-    (rawTicker, forceToast = false, catalogOverride = null) => {
-      const ticker = String(rawTicker || '').trim().toUpperCase();
-      if (!ticker) return false;
-      const list = (catalogOverride || sheetCatalog).acoes || [];
-      const found = list.find((item) => item.ticker === ticker);
-      if (!found) {
-        if (forceToast) {
-          showToast(`Ticker ${ticker} não encontrado na Planilha 2 (aba ${settings.sheet2AcoesTab || '2026'}).`, 'warning');
-        }
-        return false;
-      }
-      setValForm((prev) => ({
-        ...prev,
-        ticker: found.ticker,
-        cotacao: found.cotacao ? String(found.cotacao) : prev.cotacao,
-        lucroProj: found.lucroProj ? String(found.lucroProj) : prev.lucroProj,
-        papeis: found.papeis ? String(found.papeis) : prev.papeis,
-        payout: found.payout !== '' && found.payout !== undefined ? String(found.payout) : prev.payout,
-        roe: found.roe !== '' && found.roe !== undefined ? String(found.roe) : '',
-        setor: found.setor || prev.setor,
-        dyExigido: found.dyExigido !== '' && found.dyExigido !== undefined ? String(found.dyExigido) : prev.dyExigido
-      }));
-      setStockLookupHint(`Puxado da Planilha 2 (${settings.sheet2AcoesTab || '2026'})`);
-      if (forceToast) {
-        showToast(`${found.ticker} preenchido da Planilha 2!`, 'success');
-      }
-      return true;
-    },
-    [sheetCatalog, settings.sheet2AcoesTab, showToast]
-  );
-
-  const applyFiiFromSheet = useCallback(
-    (rawTicker, forceToast = false, catalogOverride = null) => {
-      const ticker = String(rawTicker || '').trim().toUpperCase();
-      if (!ticker) return false;
-      const list = (catalogOverride || sheetCatalog).fiis || [];
-      const found = list.find((item) => item.ticker === ticker);
-      if (!found) {
-        if (forceToast) {
-          showToast(`FII ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1FiisTab || 'Aportes'}).`, 'warning');
-        }
-        return false;
-      }
-      setFiiForm((prev) => ({
-        ...prev,
-        ticker: found.ticker,
-        cotacao: found.cotacao ? String(found.cotacao) : prev.cotacao,
-        divMensalProj: found.divMensalProj ? String(found.divMensalProj) : prev.divMensalProj,
-        dyAlvo: found.dyAlvo !== '' && found.dyAlvo !== undefined ? String(found.dyAlvo) : prev.dyAlvo,
-        pvp: found.pvp !== '' && found.pvp !== undefined ? String(found.pvp) : prev.pvp,
-        segmento: found.segmento || prev.segmento
-      }));
-      setFiiLookupHint(`Puxado da Planilha 1 (${settings.sheet1FiisTab || 'Aportes'})`);
-      if (forceToast) {
-        showToast(`${found.ticker} preenchido da Planilha 1!`, 'success');
-      }
-      return true;
-    },
-    [sheetCatalog, settings.sheet1FiisTab, showToast]
-  );
-
-  const applyEtfPriceFromSheet = useCallback(
-    (idx, rawTicker, forceToast = false) => {
-      const ticker = String(rawTicker || '').trim().toUpperCase();
-      const found = (sheetCatalog.etfs || []).find((item) => item.ticker === ticker);
-      if (!found) {
-        if (forceToast) {
-          showToast(`ETF ${ticker} não encontrado na Planilha 1 (aba ${settings.sheet1EtfsTab || 'ETFs'}).`, 'warning');
-        }
-        return false;
-      }
-      setSettings((prev) => {
-        const nextEtfs = [...(prev.etfsIntConfig || DEFAULT_ETFS_INT)];
-        nextEtfs[idx] = {
-          ...nextEtfs[idx],
-          ticker: found.ticker,
-          cotacaoUsd: found.cotacaoUsd,
-          dy: found.dy || nextEtfs[idx].dy || 0
-        };
-        return { ...prev, etfsIntConfig: nextEtfs };
+  // Diagnóstico rápido de 1 único ticker por aba (mostra exatamente o que vem nas Colunas A..F)
+  const handleTestSheetTicker = async (kind) => {
+    setSyncingSheets(true);
+    try {
+      const isAcao = kind === 'acao';
+      const isFii = kind === 'fii';
+      const sheetId = isAcao
+        ? settings.sheet2Id || DEFAULT_SHEET_CONFIG.sheet2Id
+        : settings.sheet1Id || DEFAULT_SHEET_CONFIG.sheet1Id;
+      const tab = isAcao
+        ? settings.sheet2AcoesTab || '2026'
+        : isFii
+        ? settings.sheet1FiisTab || 'Aportes'
+        : settings.sheet1EtfsTab || 'ETFs';
+      const ticker = String(sheetTestInput[kind] || '').trim().toUpperCase();
+      if (!ticker) return;
+      const res = await fetchTargetedTickersFromSheet(sheetId, tab, [ticker], isAcao || isFii ? 'A,B,C,D,E,F,G,H' : 'A,B,C,D');
+      const parsed = isAcao
+        ? parseSheetAcoes2026(res, [ticker])[0]
+        : isFii
+        ? parseSheetFiisAportes(res, [ticker])[0]
+        : parseSheetEtfs(res, [ticker])[0];
+      setSheetTestResult({
+        kind,
+        tab,
+        ticker,
+        headers: res.headers,
+        rawRow: res.rows[0] || null,
+        parsed: parsed || null
       });
-      if (forceToast) {
-        showToast(`${found.ticker}: US$ ${found.cotacaoUsd.toFixed(2)} puxado da Planilha 1!`, 'success');
-      }
-      return true;
-    },
-    [sheetCatalog.etfs, settings.sheet1EtfsTab, showToast]
-  );
-
-  const handleRefreshExistingStocksFromSheet = async () => {
-    const cat = sheetCatalog.acoes.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
-    if (!cat.acoes.length) return;
-    let updated = 0;
-    const next = valuationItems.map((v) => {
-      const found = cat.acoes.find((s) => s.ticker === v.ticker);
-      if (!found) return v;
-      updated += 1;
-      return {
-        ...v,
-        cotacao: found.cotacao || v.cotacao,
-        lucroProj: found.lucroProj || v.lucroProj,
-        papeis: found.papeis || v.papeis,
-        payout: found.payout !== '' ? found.payout : v.payout,
-        roe: found.roe !== '' ? found.roe : v.roe,
-        setor: found.setor || v.setor
-      };
-    });
-    setValuationItems(next);
-    persistDoc('valuation', { items: next }, `${updated} ação(ões) atualizada(s) pela Planilha 2!`);
-  };
-
-  const handleRefreshExistingFiisFromSheet = async () => {
-    const cat = sheetCatalog.fiis.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
-    if (!cat.fiis.length) return;
-    let updated = 0;
-    const next = fiiValuationItems.map((f) => {
-      const found = cat.fiis.find((s) => s.ticker === f.ticker);
-      if (!found) return f;
-      updated += 1;
-      return {
-        ...f,
-        cotacao: found.cotacao || f.cotacao,
-        divMensalProj: found.divMensalProj || f.divMensalProj,
-        dyAlvo: found.dyAlvo !== '' ? found.dyAlvo : f.dyAlvo,
-        pvp: found.pvp !== '' ? found.pvp : f.pvp,
-        segmento: found.segmento || f.segmento
-      };
-    });
-    setFiiValuationItems(next);
-    persistDoc('fiis_valuation', { items: next }, `${updated} FII(s) atualizado(s) pela Planilha 1!`);
-  };
-
-  const handleRefreshExistingEtfsFromSheet = async () => {
-    const cat = sheetCatalog.etfs.length > 0 ? sheetCatalog : await syncGoogleSheets(false);
-    if (!cat.etfs.length) return;
-    let updated = 0;
-    const nextEtfs = (settings.etfsIntConfig || DEFAULT_ETFS_INT).map((etf) => {
-      const found = cat.etfs.find((e) => e.ticker === etf.ticker);
-      if (!found) return etf;
-      updated += 1;
-      return { ...etf, cotacaoUsd: found.cotacaoUsd, dy: found.dy || etf.dy || 0 };
-    });
-    const nextSettings = { ...settings, etfsIntConfig: nextEtfs };
-    setSettings(nextSettings);
-    persistDoc('settings', nextSettings, `${updated} ETF(s) atualizado(s) em US$ pela Planilha 1!`);
+      if (parsed) showToast(`${ticker} lido com sucesso na aba "${tab}"!`, 'success');
+      else showToast(`${ticker} não localizado na aba "${tab}".`, 'warning');
+    } catch (err) {
+      setSheetTestResult({ kind, error: err?.message || 'Erro ao acessar aba' });
+      showToast(err?.message || 'Erro ao testar aba', 'error');
+    } finally {
+      setSyncingSheets(false);
+    }
   };
 
   // ============================================================================
@@ -2938,11 +3433,11 @@ function CarteiraDanilloInner() {
   const allocData = useMemo(() => {
     const map = new Map();
     const scopedAssets = enrichedAssets.filter((a) => selectedBroker === 'TODAS' || a.corretora === selectedBroker);
-    const scopedBonds = bondRows.filter((b) => selectedBroker === 'TODAS' || b.corretora === selectedBroker);
-
-    if (allocView === 'classe') {
-      scopedAssets.forEach((a) => {
-        map.set(a.classe, (map.get(a.classe) || 0) + a.valorBRL);
+      .sort((a, b) => {
+        if (Boolean(a.calc.papeisSuspeito) !== Boolean(b.calc.papeisSuspeito)) {
+          return a.calc.papeisSuspeito ? 1 : -1;
+        }
+        return b.margemRank - a.margemRank;
       });
       if (scopedBonds.length > 0) {
         const resSum = scopedBonds.filter((b) => b.metrics.isReserva).reduce((s, b) => s + b.metrics.valorLiquido, 0);
@@ -3814,18 +4309,26 @@ function CarteiraDanilloInner() {
       showToast('Informe o ticker da empresa.', 'warning');
       return;
     }
+    const cotacao = parseLocaleNumber(valForm.cotacao, 0);
+    const lucroProj = parseLocaleNumber(valForm.lucroProj, 0);
+    const papeis = parseLocaleNumber(valForm.papeis, 0, { integerHint: true });
+    if (papeis <= 0 || (papeis === 1 && lucroProj > 1000000)) {
+      showToast('Informe um Nº de Papéis válido (Coluna D) antes de salvar.', 'warning');
+      return;
+    }
     const payoutParsed = parseOptionalRatio(valForm.payout);
     const roeParsed = parseOptionalRatio(valForm.roe);
+    const dyExigParsed = parseOptionalNumber(valForm.dyExigido);
     const obj = {
       id: editingValId || generateId('val'),
       ticker,
       setor: valForm.setor.trim() || 'Geral',
-      cotacao: parseLocaleNumber(valForm.cotacao, 0),
-      lucroProj: parseLocaleNumber(valForm.lucroProj, 0),
-      papeis: parseLocaleNumber(valForm.papeis, 1),
+      cotacao,
+      lucroProj,
+      papeis,
       payout: payoutParsed !== '' ? payoutParsed : 0.5,
       roe: roeParsed, // opcional!
-      dyExigido: parseLocaleNumber(valForm.dyExigido, safeNum(settings.dyExigidoBazin, 6.0))
+      dyExigido: dyExigParsed !== '' && dyExigParsed > 0 ? dyExigParsed : ''
     };
     const next = editingValId
       ? valuationItems.map((v) => (v.id === editingValId ? obj : v))
@@ -3842,7 +4345,7 @@ function CarteiraDanilloInner() {
       papeis: '',
       payout: '',
       roe: '',
-      dyExigido: String(settings.dyExigidoBazin || 6)
+      dyExigido: ''
     });
   };
 
@@ -4796,12 +5299,12 @@ function CarteiraDanilloInner() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => syncGoogleSheets(false)}
+                      onClick={() => syncOnlyMyTrackedAssets(false)}
                       disabled={syncingSheets}
                       className="px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 text-xs font-semibold flex items-center gap-1.5 transition"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                      Atualizar Planilhas
+                      Atualizar Meus Ativos
                     </button>
                     <button
                       type="button"
@@ -4880,11 +5383,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-emerald-400 block mb-1">
                         Aporte Total (R$)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={aporteInput}
-                        onChange={(e) => setAporteInput(e.target.value)}
+                        onValueChange={(val) => setAporteInput(val)}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs font-bold text-emerald-300 tabular-nums focus:outline-none focus:border-emerald-400"
                       />
                     </div>
@@ -4905,11 +5407,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-emerald-300 block mb-1">
                         MS Mín. Teto Proj. (%)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.msMinAcoes ?? 0}
-                        onChange={(e) => setSettings((s) => ({ ...s, msMinAcoes: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, msMinAcoes: val }))}
                         placeholder="Ex.: 0 ou 10"
                         title="Margem de segurança mínima do Preço-Teto Projetivo (Bazin)"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
@@ -4919,12 +5420,13 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         Máx. Ações (qtd)
                       </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="20"
+                      <DecimalInput
+                        integerOnly
+                        allowEmpty={false}
+                        min={1}
+                        max={20}
                         value={settings.maxAcoesAporte ?? 6}
-                        onChange={(e) => setSettings((s) => ({ ...s, maxAcoesAporte: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, maxAcoesAporte: val }))}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
@@ -4932,11 +5434,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         DY Mín. Ações (%)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.dyMinAcoes ?? ''}
-                        onChange={(e) => setSettings((s) => ({ ...s, dyMinAcoes: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, dyMinAcoes: val }))}
                         placeholder="Opcional"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
@@ -4945,11 +5446,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         Gordon IPCA+ Mín. (%)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.gordonMinAcoes ?? ''}
-                        onChange={(e) => setSettings((s) => ({ ...s, gordonMinAcoes: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, gordonMinAcoes: val }))}
                         placeholder="Ex.: 6,5"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
@@ -4977,12 +5477,13 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-sky-400 block mb-1">
                         Máx. FIIs (qtd)
                       </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="20"
+                      <DecimalInput
+                        integerOnly
+                        allowEmpty={false}
+                        min={1}
+                        max={20}
                         value={settings.maxFiisAporte ?? 6}
-                        onChange={(e) => setSettings((s) => ({ ...s, maxFiisAporte: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, maxFiisAporte: val }))}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
@@ -4990,11 +5491,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         MS Mín. FIIs (%)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.msMinFiis ?? ''}
-                        onChange={(e) => setSettings((s) => ({ ...s, msMinFiis: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, msMinFiis: val }))}
                         placeholder="Vazio = todos"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
@@ -5003,11 +5503,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         DY Mín. FIIs (%)
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.dyMinFiis ?? ''}
-                        onChange={(e) => setSettings((s) => ({ ...s, dyMinFiis: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, dyMinFiis: val }))}
                         placeholder="Opcional"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
@@ -5016,11 +5515,10 @@ function CarteiraDanilloInner() {
                       <label className="text-[10px] uppercase font-semibold text-slate-400 block mb-1">
                         P/VP Máx. FIIs
                       </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
+                      <DecimalInput
+                        emitString
                         value={settings.pvpMaxFiis ?? ''}
-                        onChange={(e) => setSettings((s) => ({ ...s, pvpMaxFiis: e.target.value }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, pvpMaxFiis: val }))}
                         placeholder="Opcional (ex.: 1,05)"
                         className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white tabular-nums"
                       />
@@ -5639,24 +6137,22 @@ function CarteiraDanilloInner() {
                       </div>
                       <div>
                         <label className="text-[10px] text-slate-400 block mb-1">Valor Aplicado (R$)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
+                        <DecimalInput
+                          emitString
                           required
                           value={bondForm.valorAplicado}
-                          onChange={(e) => setBondForm((f) => ({ ...f, valorAplicado: e.target.value }))}
-                          placeholder="2500,00"
+                          onValueChange={(val) => setBondForm((f) => ({ ...f, valorAplicado: val }))}
+                          placeholder="2500,00 ou 2500.00"
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                         />
                       </div>
                       <div>
                         <label className="text-[10px] text-slate-400 block mb-1">Taxa (% a.a. ou % CDI)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
+                        <DecimalInput
+                          emitString
                           value={bondForm.taxa}
-                          onChange={(e) => setBondForm((f) => ({ ...f, taxa: e.target.value }))}
-                          placeholder="0,10 ou 6,5"
+                          onValueChange={(val) => setBondForm((f) => ({ ...f, taxa: val }))}
+                          placeholder="0,10 ou 6.5"
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                         />
                       </div>
@@ -5871,19 +6367,18 @@ function CarteiraDanilloInner() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] text-slate-400 hidden sm:inline">
-                    Catálogo: <strong className="text-emerald-300">{sheetCatalog.acoes.length}</strong> ações •{' '}
-                    <strong className="text-sky-300">{sheetCatalog.fiis.length}</strong> FIIs •{' '}
-                    <strong className="text-amber-300">{sheetCatalog.etfs.length}</strong> ETFs
-                    {sheetCatalog.lastSync ? ` (${sheetCatalog.lastSync})` : ''}
+                    Busca sob demanda (só seus tickers)
+                    {sheetStatus.lastSync ? ` • Última: ${sheetStatus.lastSync}` : ''}
+                    {sheetStatus.lastSummary ? ` (${sheetStatus.lastSummary})` : ''}
                   </span>
                   <button
                     type="button"
-                    onClick={() => syncGoogleSheets(false)}
+                    onClick={() => syncOnlyMyTrackedAssets(false)}
                     disabled={syncingSheets}
                     className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                    {syncingSheets ? 'Lendo...' : 'Sincronizar Planilhas'}
+                    {syncingSheets ? 'Atualizando...' : 'Atualizar Meus Ativos'}
                   </button>
                   <button
                     type="button"
@@ -5898,7 +6393,7 @@ function CarteiraDanilloInner() {
               {/* SUB-ABA 1: AÇÕES */}
               {valuationSubTab === 'acoes' && (
                 <div className="space-y-5">
-                  {/* Explicação Simples & Clara dos 3 Métodos (lado a lado, SEM Gordon Mod.) */}
+                  {/* Explicação Simples & Clara dos 3 Métodos + Parâmetros Globais */}
                   <div className="bg-[#0e1525] border border-violet-500/30 rounded-2xl p-5 space-y-4">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div>
@@ -5907,40 +6402,62 @@ function CarteiraDanilloInner() {
                           Como ler os 3 cálculos lado a lado (em linguagem simples)
                         </h3>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          O <strong className="text-emerald-300">Preço-Teto Bazin Projetivo</strong> é quem decide a Margem de Segurança nos filtros de Aportes. Os cálculos de Gordon dependem do ROE (que é opcional).
+                          Alterando <strong className="text-emerald-300">DY Bazin (%)</strong>, <strong className="text-violet-300">k Real (%)</strong> ou <strong className="text-violet-300">Teto g (%)</strong> aqui em cima, toda a tela abaixo (gráfico, tabela e aportes) atualiza na hora.
                         </p>
                       </div>
-                      <div className="grid grid-cols-3 gap-2.5 shrink-0">
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">DY Bazin (%)</label>
-                          <input
-                            type="number"
-                            step="0.5"
-                            value={settings.dyExigidoBazin}
-                            onChange={(e) => setSettings((s) => ({ ...s, dyExigidoBazin: safeNum(e.target.value, 6) }))}
-                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                          />
+                      <div className="flex flex-col items-start lg:items-end gap-2 shrink-0">
+                        <div className="flex flex-wrap items-end gap-2.5">
+                          <div>
+                            <label className="text-[10px] text-emerald-300 font-semibold block mb-1">DY Bazin (%)</label>
+                            <DecimalInput
+                              allowEmpty={false}
+                              min={0.1}
+                              max={50}
+                              value={settings.dyExigidoBazin}
+                              onValueChange={(val) => setSettings((s) => ({ ...s, dyExigidoBazin: val }))}
+                              className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-emerald-500/40 text-xs font-bold text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">k Real (%)</label>
+                            <DecimalInput
+                              allowEmpty={false}
+                              min={0.5}
+                              max={40}
+                              value={settings.spreadRealGordon}
+                              onValueChange={(val) => setSettings((s) => ({ ...s, spreadRealGordon: val }))}
+                              className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums focus:outline-none focus:border-violet-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Teto g (%)</label>
+                            <DecimalInput
+                              allowEmpty={false}
+                              min={0}
+                              max={20}
+                              value={settings.maxGRealGordon}
+                              onValueChange={(val) => setSettings((s) => ({ ...s, maxGRealGordon: val }))}
+                              className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums focus:outline-none focus:border-violet-400"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleSaveSettings}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1 transition"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            Salvar
+                          </button>
                         </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">k Real (%)</label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
                           <input
-                            type="number"
-                            step="0.5"
-                            value={settings.spreadRealGordon}
-                            onChange={(e) => setSettings((s) => ({ ...s, spreadRealGordon: safeNum(e.target.value, 6.5) }))}
-                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                            type="checkbox"
+                            checked={settings.usarDyGlobalAcoes !== false}
+                            onChange={(e) => setSettings((s) => ({ ...s, usarDyGlobalAcoes: e.target.checked }))}
+                            className="rounded accent-emerald-500"
                           />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Teto g (%)</label>
-                          <input
-                            type="number"
-                            step="0.5"
-                            value={settings.maxGRealGordon}
-                            onChange={(e) => setSettings((s) => ({ ...s, maxGRealGordon: safeNum(e.target.value, 3) }))}
-                            className="w-20 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                          />
-                        </div>
+                          Usar DY Bazin global ({formatNumForInput(settings.dyExigidoBazin, 2)}%) em todas as ações
+                        </label>
                       </div>
                     </div>
 
@@ -5986,9 +6503,10 @@ function CarteiraDanilloInner() {
                         </h3>
                         <button
                           type="button"
-                          onClick={handleRefreshExistingStocksFromSheet}
-                          className="text-[10px] font-semibold text-violet-300 hover:text-violet-200 underline"
-                          title="Atualiza todas as ações já salvas usando a Planilha 2"
+                          onClick={() => handleRefreshExistingStocksFromSheet()}
+                          disabled={syncingSheets}
+                          className="text-[10px] font-semibold text-violet-300 hover:text-violet-200 underline disabled:opacity-50"
+                          title="Atualiza somente as ações já salvas na sua lista usando a Planilha 2"
                         >
                           Atualizar lista
                         </button>
@@ -5996,49 +6514,39 @@ function CarteiraDanilloInner() {
                       <div className="grid grid-cols-2 gap-2.5">
                         <div className="col-span-2">
                           <label className="text-[10px] text-slate-400 block mb-1">
-                            Ticker (ao digitar, puxa da Planilha 2 aba {settings.sheet2AcoesTab || '2026'})
+                            Ticker (puxa somente esta linha da Planilha 2 • aba {settings.sheet2AcoesTab || '2026'})
                           </label>
                           <div className="flex gap-1.5">
                             <input
                               type="text"
-                              list="sheet-acoes-list"
                               required
                               value={valForm.ticker}
                               onChange={(e) => {
                                 const val = e.target.value.toUpperCase();
                                 setValForm((f) => ({ ...f, ticker: val }));
                                 setStockLookupHint('');
-                                if (val.length >= 4 && sheetCatalog.acoes.some((s) => s.ticker === val)) {
-                                  applyStockFromSheet(val, false);
-                                }
                               }}
                               onBlur={(e) => {
-                                if (!valForm.cotacao && e.target.value.trim()) {
-                                  applyStockFromSheet(e.target.value, false);
+                                if (!valForm.cotacao && e.target.value.trim().length >= 5) {
+                                  fetchOneStockFromSheet(e.target.value, false);
                                 }
                               }}
-                              placeholder="Ex.: BBAS3, TAEE11..."
+                              placeholder="Ex.: BBSE3, BBAS3, TAEE11..."
                               className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
                             />
-                            <datalist id="sheet-acoes-list">
-                              {sheetCatalog.acoes.map((s) => (
-                                <option key={s.ticker} value={s.ticker} />
-                              ))}
-                            </datalist>
                             <button
                               type="button"
-                              onClick={async () => {
-                                let cat = sheetCatalog;
-                                if (cat.acoes.length === 0) cat = await syncGoogleSheets(false);
-                                applyStockFromSheet(valForm.ticker, true, cat);
-                              }}
-                              className="px-3 py-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-xs font-semibold transition"
+                              disabled={syncingSheets}
+                              onClick={() => fetchOneStockFromSheet(valForm.ticker, true)}
+                              className="px-3 py-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-200 text-xs font-semibold disabled:opacity-50 transition"
                             >
-                              Puxar
+                              {syncingSheets ? '...' : 'Puxar'}
                             </button>
                           </div>
                           {stockLookupHint && (
-                            <p className="text-[10px] text-emerald-400 mt-1">{stockLookupHint}</p>
+                            <p className={`text-[10px] mt-1 ${stockLookupHint.startsWith('Atenção') ? 'text-amber-300' : 'text-emerald-400'}`}>
+                              {stockLookupHint}
+                            </p>
                           )}
                         </div>
                         <div>
@@ -6053,96 +6561,115 @@ function CarteiraDanilloInner() {
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Cotação (Col B)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
+                          <DecimalInput
+                            emitString
                             required
                             value={valForm.cotacao}
-                            onChange={(e) => setValForm((f) => ({ ...f, cotacao: e.target.value }))}
-                            placeholder="26,80"
+                            onValueChange={(val) => setValForm((f) => ({ ...f, cotacao: val }))}
+                            placeholder="35,54 ou 35.54"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Lucro Proj. (Col C)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
+                          <DecimalInput
+                            emitString
                             required
                             value={valForm.lucroProj}
-                            onChange={(e) => setValForm((f) => ({ ...f, lucroProj: e.target.value }))}
-                            placeholder="37000"
+                            onValueChange={(val) => setValForm((f) => ({ ...f, lucroProj: val }))}
+                            placeholder="8.740.000.000 ou 8,74 bi"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">Nº Papéis (Col D)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
+                          <DecimalInput
+                            emitString
+                            integerHint
                             required
                             value={valForm.papeis}
-                            onChange={(e) => setValForm((f) => ({ ...f, papeis: e.target.value }))}
-                            placeholder="5730"
+                            onValueChange={(val) => setValForm((f) => ({ ...f, papeis: val }))}
+                            placeholder="1.940.000.000 ou 1,94 bi"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">Payout 0–1 (Col F)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
+                          <label className="text-[10px] text-slate-400 block mb-1">Payout 0–1 ou % (Col F)</label>
+                          <DecimalInput
+                            emitString
                             required
                             value={valForm.payout}
-                            onChange={(e) => setValForm((f) => ({ ...f, payout: e.target.value }))}
-                            placeholder="0,40 ou 40%"
+                            onValueChange={(val) => setValForm((f) => ({ ...f, payout: val }))}
+                            placeholder="0,88 ou 88%"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">ROE (opcional)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
+                          <DecimalInput
+                            emitString
                             value={valForm.roe}
-                            onChange={(e) => setValForm((f) => ({ ...f, roe: e.target.value }))}
-                            placeholder="Opcional (ex.: 0,20)"
+                            onValueChange={(val) => setValForm((f) => ({ ...f, roe: val }))}
+                            placeholder="0,20 ou 20%"
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                           />
                         </div>
                         <div className="col-span-2">
-                          <label className="text-[10px] text-slate-400 block mb-1">DY Exigido Bazin (%)</label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={valForm.dyExigido}
-                            onChange={(e) => setValForm((f) => ({ ...f, dyExigido: e.target.value }))}
-                            placeholder="6"
-                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-[10px] text-slate-400">
+                              DY Exigido Bazin (%) {settings.usarDyGlobalAcoes !== false ? `— usando global ${formatNumForInput(settings.dyExigidoBazin, 2)}%` : '— individual opcional'}
+                            </label>
+                            {settings.usarDyGlobalAcoes !== false && (
+                              <button
+                                type="button"
+                                onClick={() => setSettings((s) => ({ ...s, usarDyGlobalAcoes: false }))}
+                                className="text-[10px] text-emerald-300 underline"
+                              >
+                                Usar individual
+                              </button>
+                            )}
+                          </div>
+                          <DecimalInput
+                            emitString
+                            disabled={settings.usarDyGlobalAcoes !== false}
+                            value={settings.usarDyGlobalAcoes !== false ? formatNumForInput(settings.dyExigidoBazin, 2) : valForm.dyExigido}
+                            onValueChange={(val) => setValForm((f) => ({ ...f, dyExigido: val }))}
+                            placeholder={`Global: ${formatNumForInput(settings.dyExigidoBazin, 2)}%`}
+                            className={`w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums ${
+                              settings.usarDyGlobalAcoes !== false ? 'opacity-60 cursor-not-allowed' : ''
+                            }`}
                           />
                         </div>
                       </div>
 
                       {/* Prévia ao vivo antes de salvar */}
-                      {parseLocaleNumber(valForm.cotacao, 0) > 0 && parseLocaleNumber(valForm.papeis, 0) > 0 && (() => {
+                      {parseLocaleNumber(valForm.cotacao, 0) > 0 && (() => {
                         const prevCalc = computeGordonValuation(
                           {
-                            cotacao: parseLocaleNumber(valForm.cotacao, 0),
-                            lucroProj: parseLocaleNumber(valForm.lucroProj, 0),
-                            papeis: parseLocaleNumber(valForm.papeis, 1),
-                            payout: parseOptionalRatio(valForm.payout) !== '' ? parseOptionalRatio(valForm.payout) : 0,
-                            roe: parseOptionalRatio(valForm.roe),
-                            dyExigido: parseLocaleNumber(valForm.dyExigido, safeNum(settings.dyExigidoBazin, 6))
+                            cotacao: valForm.cotacao,
+                            lucroProj: valForm.lucroProj,
+                            papeis: valForm.papeis,
+                            payout: valForm.payout,
+                            roe: valForm.roe,
+                            dyExigido: valForm.dyExigido
                           },
                           settings
                         );
+                        if (prevCalc.papeisSuspeito) {
+                          return (
+                            <div className="rounded-xl bg-amber-500/10 border border-amber-500/40 px-3 py-2 text-[11px] text-amber-200 flex items-center gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              Confira o Nº de Papéis (Col D) antes de salvar.
+                            </div>
+                          );
+                        }
                         return (
                           <div className="rounded-xl bg-slate-950/70 border border-slate-800 px-3 py-2 text-[11px] flex flex-wrap justify-between gap-2 tabular-nums">
                             <span className="text-slate-400">
                               LPA: <strong className="text-white">{formatBRL(prevCalc.lpa)}</strong> • DPA: <strong className="text-white">{formatBRL(prevCalc.dpa)}</strong>
                             </span>
                             <span className="text-emerald-300 font-semibold">
-                              Teto Bazin: {formatBRL(prevCalc.precoTetoBazin)} ({formatPct(prevCalc.margemBazinPct)})
+                              Teto ({formatNumForInput(prevCalc.dyExigidoUsadoPct, 2)}%): {formatBRL(prevCalc.precoTetoBazin)} ({formatPct(prevCalc.margemBazinPct)})
                             </span>
                           </div>
                         );
@@ -6158,29 +6685,44 @@ function CarteiraDanilloInner() {
 
                     <div className="xl:col-span-8 space-y-5">
                       <div className="bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5">
-                        <h3 className="text-sm font-bold text-white mb-3">
-                          Cotação vs Bazin Projetivo vs Gordon Real (DDM)
-                        </h3>
-                        {valuationRows.length === 0 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                          <h3 className="text-sm font-bold text-white">
+                            Cotação vs Bazin Projetivo ({formatNumForInput(settings.dyExigidoBazin, 2)}%) vs Gordon Real (DDM)
+                          </h3>
+                          {valuationRows.some((v) => v.calc.papeisSuspeito) && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              {valuationRows.filter((v) => v.calc.papeisSuspeito).length} ação(ões) oculta(s) até corrigir Nº Papéis
+                            </span>
+                          )}
+                        </div>
+                        {valuationRows.filter((v) => !v.calc.papeisSuspeito).length === 0 ? (
                           <EmptyChartState
                             icon={Calculator}
-                            title="Sem ações no radar"
-                            description="Digite um ticker ao lado para puxar da Planilha 2 (aba 2026) ou clique em Modelo 12/6."
+                            title="Sem ações válidas no gráfico"
+                            description="Digite um ticker ao lado para puxar da Planilha 2 (aba 2026) ou clique em Atualizar lista para corrigir o Nº de Papéis."
                           />
                         ) : (
                           <ResponsiveContainer width="100%" height={240}>
                             <BarChart
-                              data={valuationRows.map((v) => ({
-                                ticker: v.ticker,
-                                Cotação: Number(v.cotacao.toFixed(2)),
-                                'Bazin Proj.': Number(v.calc.precoTetoBazin.toFixed(2)),
-                                'Gordon Real': v.calc.precoGordonReal ? Number(v.calc.precoGordonReal.toFixed(2)) : 0
-                              }))}
+                              data={valuationRows
+                                .filter((v) => !v.calc.papeisSuspeito)
+                                .map((v) => ({
+                                  ticker: v.ticker,
+                                  Cotação: Number(v.cotacao.toFixed(2)),
+                                  'Bazin Proj.': Number(v.calc.precoTetoBazin.toFixed(2)),
+                                  'Gordon Real': v.calc.precoGordonReal ? Number(v.calc.precoGordonReal.toFixed(2)) : 0
+                                }))}
+                              margin={{ left: 4, right: 8, top: 6 }}
                             >
                               <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
                               <XAxis dataKey="ticker" stroke="#64748b" tick={{ fontSize: 10 }} />
-                              <YAxis stroke="#64748b" tick={{ fontSize: 11 }} />
-                              <Tooltip content={<CustomChartTooltip />} />
+                              <YAxis
+                                stroke="#64748b"
+                                tick={{ fontSize: 11 }}
+                                width={64}
+                                tickFormatter={(v) => `R$ ${formatCompactBRL(v, maskValues)}`}
+                              />
+                              <Tooltip content={<CustomChartTooltip maskValues={maskValues} />} />
                               <Bar dataKey="Cotação" fill="#64748b" radius={[5, 5, 0, 0]} />
                               <Bar dataKey="Bazin Proj." fill="#10b981" radius={[5, 5, 0, 0]} />
                               <Bar dataKey="Gordon Real" fill="#8b5cf6" radius={[5, 5, 0, 0]} />
@@ -6195,16 +6737,25 @@ function CarteiraDanilloInner() {
                             <tr>
                               <th className="px-4 py-3">Ação / Setor</th>
                               <th className="px-4 py-3 text-right">DPA / DY</th>
-                              <th className="px-4 py-3 text-right">Bazin Projetivo</th>
+                              <th className="px-4 py-3 text-right">
+                                Bazin ({settings.usarDyGlobalAcoes !== false ? `${formatNumForInput(settings.dyExigidoBazin, 2)}%` : 'Ind.'})
+                              </th>
                               <th className="px-4 py-3 text-right">Gordon IPCA+ (Plan.)</th>
-                              <th className="px-4 py-3 text-right">Gordon Real (DDM)</th>
+                              <th className="px-4 py-3 text-right">
+                                Gordon DDM (k {formatNumForInput(settings.spreadRealGordon, 1)}% | g≤{formatNumForInput(settings.maxGRealGordon, 1)}%)
+                              </th>
                               <th className="px-4 py-3 text-center">Status</th>
                               <th className="px-4 py-3 text-right">Ações</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/60">
                             {[...valuationRows]
-                              .sort((a, b) => b.calc.margemBazinPct - a.calc.margemBazinPct)
+                              .sort((a, b) => {
+                                if (a.calc.papeisSuspeito !== b.calc.papeisSuspeito) {
+                                  return a.calc.papeisSuspeito ? 1 : -1;
+                                }
+                                return b.calc.margemBazinPct - a.calc.margemBazinPct;
+                              })
                               .map((v) => (
                                 <tr key={v.id} className="hover:bg-slate-800/30">
                                   <td className="px-4 py-3">
@@ -6214,17 +6765,31 @@ function CarteiraDanilloInner() {
                                     </div>
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    <div className="text-slate-200">{formatBRL(v.calc.dpa)}</div>
-                                    <div className="text-[10px] text-amber-300">{v.calc.dyProjPct.toFixed(2)}%</div>
+                                    {v.calc.papeisSuspeito ? (
+                                      <span className="text-[10px] text-amber-300 font-semibold">Confira Col D</span>
+                                    ) : (
+                                      <>
+                                        <div className="text-slate-200">{formatBRL(v.calc.dpa)}</div>
+                                        <div className="text-[10px] text-amber-300">{v.calc.dyProjPct.toFixed(2)}%</div>
+                                      </>
+                                    )}
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    <div className="font-semibold text-emerald-400">{formatBRL(v.calc.precoTetoBazin)}</div>
-                                    <div className={`text-[10px] ${v.calc.margemBazinPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
-                                      MS {formatPct(v.calc.margemBazinPct)}
-                                    </div>
+                                    {v.calc.papeisSuspeito ? (
+                                      <span className="text-[10px] text-slate-500">—</span>
+                                    ) : (
+                                      <>
+                                        <div className="font-semibold text-emerald-400">{formatBRL(v.calc.precoTetoBazin)}</div>
+                                        <div className={`text-[10px] ${v.calc.margemBazinPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                                          MS {formatPct(v.calc.margemBazinPct)} • {formatNumForInput(v.calc.dyExigidoUsadoPct, 1)}%
+                                        </div>
+                                      </>
+                                    )}
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    {v.calc.hasRoe && v.calc.gordonIpcaSheetPct !== null ? (
+                                    {v.calc.papeisSuspeito ? (
+                                      <span className="text-[10px] text-slate-500">—</span>
+                                    ) : v.calc.hasRoe && v.calc.gordonIpcaSheetPct !== null ? (
                                       <>
                                         <div className={`font-semibold ${v.calc.passaFiltroGordon ? 'text-amber-300' : 'text-slate-400'}`}>
                                           {v.calc.gordonIpcaSheetPct.toFixed(2)}% a.a.
@@ -6238,7 +6803,9 @@ function CarteiraDanilloInner() {
                                     )}
                                   </td>
                                   <td className="px-4 py-3 text-right tabular-nums">
-                                    {v.calc.precoGordonReal ? (
+                                    {v.calc.papeisSuspeito ? (
+                                      <span className="text-[10px] text-slate-500">—</span>
+                                    ) : v.calc.precoGordonReal ? (
                                       <>
                                         <div className="font-semibold text-violet-300">{formatBRL(v.calc.precoGordonReal)}</div>
                                         <div className={`text-[10px] ${safeNum(v.calc.margemGordonPct, 0) >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
@@ -6253,8 +6820,10 @@ function CarteiraDanilloInner() {
                                   </td>
                                   <td className="px-4 py-3 text-center">
                                     <span
-                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                        v.calc.verdict === 'FORTE COMPRA'
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                                        v.calc.verdict === 'CONFERIR PAPÉIS'
+                                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                          : v.calc.verdict === 'FORTE COMPRA'
                                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                           : v.calc.verdict === 'COMPRA'
                                           ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
@@ -6276,12 +6845,15 @@ function CarteiraDanilloInner() {
                                           setValForm({
                                             ticker: v.ticker,
                                             setor: v.setor || '',
-                                            cotacao: String(v.cotacao),
-                                            lucroProj: String(v.lucroProj),
-                                            papeis: String(v.papeis),
-                                            payout: String(v.payout),
-                                            roe: v.roe !== '' && v.roe !== null && v.roe !== undefined ? String(v.roe) : '',
-                                            dyExigido: String(v.dyExigido || settings.dyExigidoBazin || 6)
+                                            cotacao: formatNumForInput(v.cotacao),
+                                            lucroProj: formatNumForInput(v.lucroProj),
+                                            papeis: formatNumForInput(v.papeis),
+                                            payout: formatNumForInput(v.payout),
+                                            roe: v.roe !== '' && v.roe !== null && v.roe !== undefined ? formatNumForInput(v.roe) : '',
+                                            dyExigido:
+                                              v.dyExigido !== '' && v.dyExigido !== null && v.dyExigido !== undefined
+                                                ? formatNumForInput(v.dyExigido)
+                                                : ''
                                           });
                                         }}
                                         className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
@@ -6313,237 +6885,270 @@ function CarteiraDanilloInner() {
 
               {/* SUB-ABA 2: FIIs */}
               {valuationSubTab === 'fiis' && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-                  <form
-                    onSubmit={handleSaveFiiValuation}
-                    className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-sky-400" />
-                        {editingFiiId ? 'Editar FII' : 'Adicionar FII (Planilha 1 • Aportes)'}
-                      </h3>
+                <div className="space-y-4">
+                  <div className="bg-[#0e1525] border border-sky-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-sky-300">DY Alvo Global dos FIIs</h3>
+                      <p className="text-xs text-slate-400">
+                        Alterando aqui em cima, o Preço-Teto e a Margem de Segurança de todos os FIIs abaixo atualizam na hora.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-2">
+                        <label className="text-xs text-slate-300 font-semibold">DY Alvo (%)</label>
+                        <DecimalInput
+                          allowEmpty={false}
+                          min={0.1}
+                          max={50}
+                          value={settings.dyAlvoFii}
+                          onValueChange={(val) => setSettings((s) => ({ ...s, dyAlvoFii: val }))}
+                          className="w-20 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-sky-500/40 text-xs font-bold text-white tabular-nums"
+                        />
+                      </div>
+                      <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.usarDyGlobalFiis !== false}
+                          onChange={(e) => setSettings((s) => ({ ...s, usarDyGlobalFiis: e.target.checked }))}
+                          className="rounded accent-sky-500"
+                        />
+                        Aplicar em todos
+                      </label>
                       <button
                         type="button"
-                        onClick={handleRefreshExistingFiisFromSheet}
-                        className="text-[10px] font-semibold text-sky-300 hover:text-sky-200 underline"
+                        onClick={handleSaveSettings}
+                        className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold flex items-center gap-1"
                       >
-                        Atualizar lista
+                        <Save className="w-3.5 h-3.5" />
+                        Salvar
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="col-span-2">
-                        <label className="text-[10px] text-slate-400 block mb-1">
-                          Ticker (puxa Cotação Col D e Últ. Dividendo da aba {settings.sheet1FiisTab || 'Aportes'})
-                        </label>
-                        <div className="flex gap-1.5">
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                    <form
+                      onSubmit={handleSaveFiiValuation}
+                      className="xl:col-span-4 bg-[#0e1525] border border-slate-800/80 rounded-2xl p-5 space-y-3 h-fit"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <Building2 className="w-4 h-4 text-sky-400" />
+                          {editingFiiId ? 'Editar FII' : 'Adicionar FII (Planilha 1 • Aportes)'}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => handleRefreshExistingFiisFromSheet()}
+                          disabled={syncingSheets}
+                          className="text-[10px] font-semibold text-sky-300 hover:text-sky-200 underline disabled:opacity-50"
+                        >
+                          Atualizar lista
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            Ticker (puxa somente este FII da aba {settings.sheet1FiisTab || 'Aportes'})
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              required
+                              value={fiiForm.ticker}
+                              onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                setFiiForm((f) => ({ ...f, ticker: val }));
+                                setFiiLookupHint('');
+                              }}
+                              onBlur={(e) => {
+                                if (!fiiForm.cotacao && e.target.value.trim().length >= 5) {
+                                  fetchOneFiiFromSheet(e.target.value, false);
+                                }
+                              }}
+                              placeholder="Ex.: XPML11, MXRF11..."
+                              className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={syncingSheets}
+                              onClick={() => fetchOneFiiFromSheet(fiiForm.ticker, true)}
+                              className="px-3 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold disabled:opacity-50 transition"
+                            >
+                              {syncingSheets ? '...' : 'Puxar'}
+                            </button>
+                          </div>
+                          {fiiLookupHint && (
+                            <p className="text-[10px] text-emerald-400 mt-1">{fiiLookupHint}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Segmento (opcional)</label>
                           <input
                             type="text"
-                            list="sheet-fiis-list"
-                            required
-                            value={fiiForm.ticker}
-                            onChange={(e) => {
-                              const val = e.target.value.toUpperCase();
-                              setFiiForm((f) => ({ ...f, ticker: val }));
-                              setFiiLookupHint('');
-                              if (val.length >= 5 && sheetCatalog.fiis.some((s) => s.ticker === val)) {
-                                applyFiiFromSheet(val, false);
-                              }
-                            }}
-                            onBlur={(e) => {
-                              if (!fiiForm.cotacao && e.target.value.trim()) {
-                                applyFiiFromSheet(e.target.value, false);
-                              }
-                            }}
-                            placeholder="Ex.: XPML11, MXRF11..."
-                            className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                            value={fiiForm.segmento}
+                            onChange={(e) => setFiiForm((f) => ({ ...f, segmento: e.target.value }))}
+                            placeholder="Shopping"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                           />
-                          <datalist id="sheet-fiis-list">
-                            {sheetCatalog.fiis.map((s) => (
-                              <option key={s.ticker} value={s.ticker} />
-                            ))}
-                          </datalist>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              let cat = sheetCatalog;
-                              if (cat.fiis.length === 0) cat = await syncGoogleSheets(false);
-                              applyFiiFromSheet(fiiForm.ticker, true, cat);
-                            }}
-                            className="px-3 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 text-xs font-semibold transition"
-                          >
-                            Puxar
-                          </button>
                         </div>
-                        {fiiLookupHint && (
-                          <p className="text-[10px] text-emerald-400 mt-1">{fiiLookupHint}</p>
-                        )}
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Cotação (Col D)</label>
+                          <DecimalInput
+                            emitString
+                            required
+                            value={fiiForm.cotacao}
+                            onValueChange={(val) => setFiiForm((f) => ({ ...f, cotacao: val }))}
+                            placeholder="104,50 ou 104.50"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">Último Dividendo (R$)</label>
+                          <DecimalInput
+                            emitString
+                            required
+                            value={fiiForm.divMensalProj}
+                            onValueChange={(val) => setFiiForm((f) => ({ ...f, divMensalProj: val }))}
+                            placeholder="0,92 ou 0.92"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            DY Alvo % {settings.usarDyGlobalFiis !== false ? `(global ${formatNumForInput(settings.dyAlvoFii, 2)}%)` : '(opcional)'}
+                          </label>
+                          <DecimalInput
+                            emitString
+                            disabled={settings.usarDyGlobalFiis !== false}
+                            value={settings.usarDyGlobalFiis !== false ? formatNumForInput(settings.dyAlvoFii, 2) : fiiForm.dyAlvo}
+                            onValueChange={(val) => setFiiForm((f) => ({ ...f, dyAlvo: val }))}
+                            placeholder={`Global: ${formatNumForInput(settings.dyAlvoFii, 2)}%`}
+                            className={`w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums ${
+                              settings.usarDyGlobalFiis !== false ? 'opacity-60 cursor-not-allowed' : ''
+                            }`}
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">P/VP (opcional)</label>
+                          <DecimalInput
+                            emitString
+                            value={fiiForm.pvp}
+                            onValueChange={(val) => setFiiForm((f) => ({ ...f, pvp: val }))}
+                            placeholder="0,95 ou 0.95"
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Segmento (opcional)</label>
-                        <input
-                          type="text"
-                          value={fiiForm.segmento}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, segmento: e.target.value }))}
-                          placeholder="Shopping"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Cotação (Col D)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          required
-                          value={fiiForm.cotacao}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, cotacao: e.target.value }))}
-                          placeholder="104,50"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">Último Dividendo (R$)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          required
-                          value={fiiForm.divMensalProj}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, divMensalProj: e.target.value }))}
-                          placeholder="0,92"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 block mb-1">DY Alvo % (opcional)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={fiiForm.dyAlvo}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, dyAlvo: e.target.value }))}
-                          placeholder={`Padrão: ${settings.dyAlvoFii || 9.5}%`}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className="text-[10px] text-slate-400 block mb-1">P/VP (opcional)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={fiiForm.pvp}
-                          onChange={(e) => setFiiForm((f) => ({ ...f, pvp: e.target.value }))}
-                          placeholder="Opcional (ex.: 0,95)"
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
-                        />
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
-                    >
-                      {editingFiiId ? 'Atualizar FII' : 'Salvar FII'}
-                    </button>
-                  </form>
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
+                      >
+                        {editingFiiId ? 'Atualizar FII' : 'Salvar FII'}
+                      </button>
+                    </form>
 
-                  <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[680px]">
-                      <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
-                        <tr>
-                          <th className="px-4 py-3">FII / Segmento</th>
-                          <th className="px-4 py-3 text-right">Cot. / P/VP</th>
-                          <th className="px-4 py-3 text-right">Últ. Div. / Ano</th>
-                          <th className="px-4 py-3 text-right">DY Proj. / Alvo</th>
-                          <th className="px-4 py-3 text-right">Preço-Teto</th>
-                          <th className="px-4 py-3 text-center">Status</th>
-                          <th className="px-4 py-3 text-right">Ações</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/60">
-                        {fiiValuationRows.length === 0 ? (
+                    <div className="xl:col-span-8 bg-[#0e1525] border border-slate-800/80 rounded-2xl overflow-x-auto">
+                      <table className="w-full text-left text-xs min-w-[680px]">
+                        <thead className="bg-slate-950/60 border-b border-slate-800 text-[11px] uppercase text-slate-400">
                           <tr>
-                            <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                              Nenhum FII cadastrado. Digite o ticker ao lado para puxar da Planilha 1 (aba Aportes).
-                            </td>
+                            <th className="px-4 py-3">FII / Segmento</th>
+                            <th className="px-4 py-3 text-right">Cot. / P/VP</th>
+                            <th className="px-4 py-3 text-right">Últ. Div. / Ano</th>
+                            <th className="px-4 py-3 text-right">DY Proj. / Alvo</th>
+                            <th className="px-4 py-3 text-right">
+                              Teto ({settings.usarDyGlobalFiis !== false ? `${formatNumForInput(settings.dyAlvoFii, 1)}%` : 'Alvo'})
+                            </th>
+                            <th className="px-4 py-3 text-center">Status</th>
+                            <th className="px-4 py-3 text-right">Ações</th>
                           </tr>
-                        ) : (
-                          fiiValuationRows.map((f) => (
-                            <tr key={f.id} className="hover:bg-slate-800/30">
-                              <td className="px-4 py-3">
-                                <div className="font-bold text-white">{f.ticker}</div>
-                                <div className="text-[10px] text-slate-400">{f.segmento}</div>
-                              </td>
-                              <td className="px-4 py-3 text-right tabular-nums">
-                                <div className="text-slate-200">{formatBRL(f.cotacao)}</div>
-                                <div className="text-[10px] text-slate-400">
-                                  P/VP {f.calc.hasPvp ? f.calc.pvpVal.toFixed(2) : '—'}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right tabular-nums">
-                                <div className="text-slate-200">{formatBRL(f.divMensalProj)}</div>
-                                <div className="text-[10px] text-slate-400">{formatBRL(f.calc.divAnual)}/ano</div>
-                              </td>
-                              <td className="px-4 py-3 text-right tabular-nums">
-                                <div className="text-amber-300 font-semibold">{f.calc.dyProjPct.toFixed(2)}%</div>
-                                <div className="text-[10px] text-slate-500">
-                                  Alvo {f.calc.dyAlvoPct.toFixed(1)}%{!f.calc.hasCustomDyAlvo ? ' (padrão)' : ''}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-right tabular-nums">
-                                <div className="font-semibold text-emerald-400">
-                                  {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
-                                </div>
-                                <div className={`text-[10px] ${f.calc.margemPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
-                                  MS {formatPct(f.calc.margemPct)}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                    f.calc.elegivel
-                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                      : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                                  }`}
-                                >
-                                  {f.calc.verdict}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="inline-flex gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingFiiId(f.id);
-                                      setFiiLookupHint('');
-                                      setFiiForm({
-                                        ticker: f.ticker,
-                                        segmento: f.segmento,
-                                        cotacao: String(f.cotacao),
-                                        divMensalProj: String(f.divMensalProj),
-                                        dyAlvo: f.dyAlvo !== '' && f.dyAlvo !== null && f.dyAlvo !== undefined ? String(f.dyAlvo) : '',
-                                        pvp: f.pvp !== '' && f.pvp !== null && f.pvp !== undefined ? String(f.pvp) : ''
-                                      });
-                                    }}
-                                    className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = fiiValuationItems.filter((x) => x.id !== f.id);
-                                      setFiiValuationItems(next);
-                                      persistDoc('fiis_valuation', { items: next }, 'FII removido.');
-                                    }}
-                                    className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/60">
+                          {fiiValuationRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                                Nenhum FII cadastrado. Digite o ticker ao lado para puxar da Planilha 1 (aba Aportes).
                               </td>
                             </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                          ) : (
+                            fiiValuationRows.map((f) => (
+                              <tr key={f.id} className="hover:bg-slate-800/30">
+                                <td className="px-4 py-3">
+                                  <div className="font-bold text-white">{f.ticker}</div>
+                                  <div className="text-[10px] text-slate-400">{f.segmento}</div>
+                                </td>
+                                <td className="px-4 py-3 text-right tabular-nums">
+                                  <div className="text-slate-200">{formatBRL(f.cotacao)}</div>
+                                  <div className="text-[10px] text-slate-400">
+                                    P/VP {f.calc.hasPvp ? f.calc.pvpVal.toFixed(2) : '—'}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right tabular-nums">
+                                  <div className="text-slate-200">{formatBRL(f.divMensalProj)}</div>
+                                  <div className="text-[10px] text-slate-400">{formatBRL(f.calc.divAnual)}/ano</div>
+                                </td>
+                                <td className="px-4 py-3 text-right tabular-nums">
+                                  <div className="text-amber-300 font-semibold">{f.calc.dyProjPct.toFixed(2)}%</div>
+                                  <div className="text-[10px] text-slate-500">
+                                    Alvo {f.calc.dyAlvoPct.toFixed(1)}%{!f.calc.hasCustomDyAlvo ? ' (global)' : ''}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right tabular-nums">
+                                  <div className="font-semibold text-emerald-400">
+                                    {f.calc.precoTeto > 0 ? formatBRL(f.calc.precoTeto) : '—'}
+                                  </div>
+                                  <div className={`text-[10px] ${f.calc.margemPct >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                                    MS {formatPct(f.calc.margemPct)}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-center">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      f.calc.elegivel
+                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                    }`}
+                                  >
+                                    {f.calc.verdict}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <div className="inline-flex gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingFiiId(f.id);
+                                        setFiiLookupHint('');
+                                        setFiiForm({
+                                          ticker: f.ticker,
+                                          segmento: f.segmento,
+                                          cotacao: formatNumForInput(f.cotacao),
+                                          divMensalProj: formatNumForInput(f.divMensalProj),
+                                          dyAlvo: f.dyAlvo !== '' && f.dyAlvo !== null && f.dyAlvo !== undefined ? formatNumForInput(f.dyAlvo) : '',
+                                          pvp: f.pvp !== '' && f.pvp !== null && f.pvp !== undefined ? formatNumForInput(f.pvp) : ''
+                                        });
+                                      }}
+                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-sky-300"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = fiiValuationItems.filter((x) => x.id !== f.id);
+                                        setFiiValuationItems(next);
+                                        persistDoc('fiis_valuation', { items: next }, 'FII removido.');
+                                      }}
+                                      className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-rose-400"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               )}
@@ -6558,16 +7163,130 @@ function CarteiraDanilloInner() {
                         ETFs Internacionais (Planilha 1 • aba {settings.sheet1EtfsTab || 'ETFs'})
                       </h3>
                       <p className="text-xs text-slate-400 mt-1">
-                        Ao digitar o ticker (ex.: VOO, SCHD, IVV), o preço em dólar (Coluna B) é puxado automaticamente da sua planilha.
+                        Busca sob demanda apenas dos ETFs listados abaixo (Coluna B = Preço em US$).
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={handleRefreshExistingEtfsFromSheet}
-                      className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition"
+                      onClick={() => handleRefreshExistingEtfsFromSheet()}
+                      disabled={syncingSheets}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
                       Puxar Cotações (US$)
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {(settings.etfsIntConfig || DEFAULT_ETFS_INT).map((etf, idx) => (
+                      <div
+                        key={etf.id || `${etf.ticker}-${idx}`}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-4 items-end"
+                      >
+                        <div className="sm:col-span-4">
+                          <label className="text-[10px] text-slate-400 block mb-1">Ticker (Col A)</label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={etf.ticker}
+                              onChange={(e) => {
+                                const val = e.target.value.toUpperCase();
+                                const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                                nextEtfs[idx] = { ...nextEtfs[idx], ticker: val };
+                                setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                              }}
+                              className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={syncingSheets}
+                              onClick={() => fetchOneEtfFromSheet(idx, etf.ticker, true)}
+                              className="px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-[10px] font-semibold disabled:opacity-50"
+                              title="Puxar cotação em dólar somente deste ETF"
+                            >
+                              US$
+                            </button>
+                          </div>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">Peso (%)</label>
+                          <DecimalInput
+                            allowEmpty={false}
+                            min={0}
+                            max={100}
+                            value={etf.peso}
+                            onValueChange={(val) => {
+                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                              nextEtfs[idx] = { ...nextEtfs[idx], peso: val };
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="text-[10px] text-slate-400 block mb-1">Preço US$ (Col B)</label>
+                          <DecimalInput
+                            allowEmpty={false}
+                            min={0}
+                            value={etf.cotacaoUsd}
+                            onValueChange={(val) => {
+                              const nextEtfs = [...(settings.etfsIntConfig || DEFAULT_ETFS_INT)];
+                              nextEtfs[idx] = { ...nextEtfs[idx], cotacaoUsd: val };
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 text-right">
+                          <span className="text-[10px] text-slate-400 block">Em Reais</span>
+                          <span className="text-xs font-bold text-amber-300 tabular-nums">
+                            {formatBRL(safeNum(etf.cotacaoUsd) * safeNum(settings.usdBrl, 5.75))}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextEtfs = (settings.etfsIntConfig || DEFAULT_ETFS_INT).filter((_, i) => i !== idx);
+                              setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                            }}
+                            className="p-2 rounded-lg hover:bg-slate-800 text-slate-500 hover:text-rose-400"
+                            title="Remover ETF"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Adicionar novo ETF */}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newEtfTicker}
+                      onChange={(e) => setNewEtfTicker(e.target.value.toUpperCase())}
+                      placeholder="Adicionar outro ETF (ex.: QQQM)"
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const tk = newEtfTicker.trim().toUpperCase();
+                        if (!tk) return;
+                        const nextIdx = (settings.etfsIntConfig || DEFAULT_ETFS_INT).length;
+                        const nextEtfs = [
+                          ...(settings.etfsIntConfig || DEFAULT_ETFS_INT),
+                          { id: generateId('etf'), ticker: tk, peso: 10, cotacaoUsd: 100, dy: 0 }
+                        ];
+                        setSettings((s) => ({ ...s, etfsIntConfig: nextEtfs }));
+                        setNewEtfTicker('');
+                        await fetchOneEtfFromSheet(nextIdx, tk, true);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar &amp; Puxar US$
                     </button>
                   </div>
 
@@ -6744,13 +7463,13 @@ function CarteiraDanilloInner() {
                         type="button"
                         onClick={async () => {
                           await persistDoc('settings', settings);
-                          await syncGoogleSheets(false, settings);
+                          await syncOnlyMyTrackedAssets(false, settings);
                         }}
                         disabled={syncingSheets}
                         className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${syncingSheets ? 'animate-spin' : ''}`} />
-                        Salvar &amp; Sincronizar Agora
+                        Salvar &amp; Atualizar Meus Ativos
                       </button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -6785,9 +7504,9 @@ function CarteiraDanilloInner() {
                             />
                           </div>
                         </div>
-                        {(sheetCatalog.errors?.fiis || sheetCatalog.errors?.etfs) && (
+                        {(sheetStatus.errors?.fiis || sheetStatus.errors?.etfs) && (
                           <p className="text-[10px] text-rose-300">
-                            {sheetCatalog.errors?.fiis || ''} {sheetCatalog.errors?.etfs || ''}
+                            {sheetStatus.errors?.fiis || ''} {sheetStatus.errors?.etfs || ''}
                           </p>
                         )}
                       </div>
@@ -6814,10 +7533,72 @@ function CarteiraDanilloInner() {
                             className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
                           />
                         </div>
-                        {sheetCatalog.errors?.acoes && (
-                          <p className="text-[10px] text-rose-300">{sheetCatalog.errors.acoes}</p>
+                        {sheetStatus.errors?.acoes && (
+                          <p className="text-[10px] text-rose-300">{sheetStatus.errors.acoes}</p>
                         )}
                       </div>
+                    </div>
+
+                    {/* Teste rápido de 1 ticker por aba (mostra exatamente o que a planilha devolve) */}
+                    <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 space-y-3">
+                      <div className="text-xs font-bold text-slate-200">Diagnóstico sob demanda (Testar 1 Ticker)</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {[
+                          { kind: 'acao', label: 'Ação (Planilha 2)', placeholder: 'BBSE3' },
+                          { kind: 'fii', label: 'FII (Aba Aportes)', placeholder: 'XPML11' },
+                          { kind: 'etf', label: 'ETF (Aba ETFs)', placeholder: 'VOO' }
+                        ].map((cfg) => (
+                          <div key={cfg.kind} className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={sheetTestInput[cfg.kind]}
+                              onChange={(e) =>
+                                setSheetTestInput((prev) => ({ ...prev, [cfg.kind]: e.target.value.toUpperCase() }))
+                              }
+                              placeholder={cfg.placeholder}
+                              title={cfg.label}
+                              className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white font-semibold"
+                            />
+                            <button
+                              type="button"
+                              disabled={syncingSheets}
+                              onClick={() => handleTestSheetTicker(cfg.kind)}
+                              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-violet-200 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
+                            >
+                              Testar {cfg.kind === 'acao' ? 'Ação' : cfg.kind === 'fii' ? 'FII' : 'ETF'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {sheetTestResult && (
+                        <div className="rounded-lg bg-slate-900/90 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 space-y-1 overflow-x-auto">
+                          {sheetTestResult.error ? (
+                            <div className="text-rose-300">Erro: {sheetTestResult.error}</div>
+                          ) : (
+                            <>
+                              <div className="text-emerald-300 font-semibold">
+                                Aba "{sheetTestResult.tab}" → {sheetTestResult.ticker}
+                              </div>
+                              {sheetTestResult.rawRow ? (
+                                <div>
+                                  Bruto (Col A→F):{' '}
+                                  {sheetTestResult.rawRow
+                                    .slice(0, 8)
+                                    .map((c, idx) => `[${String.fromCharCode(65 + idx)}] v=${String(c?.v ?? '')} f="${c?.f || ''}"`)
+                                    .join(' | ')}
+                                </div>
+                              ) : (
+                                <div className="text-amber-300">Nenhuma linha encontrada para esse ticker.</div>
+                              )}
+                              {sheetTestResult.parsed && (
+                                <div className="text-sky-300">
+                                  Lido: {JSON.stringify(sheetTestResult.parsed)}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -6934,26 +7715,26 @@ function CarteiraDanilloInner() {
                   <input
                     type="text"
                     inputMode="decimal"
+                  <DecimalInput
+                    emitString
                     required
                     value={txForm.qtd}
-                    onChange={(e) => setTxForm((f) => ({ ...f, qtd: e.target.value }))}
-                    placeholder="Qtd"
+                    onValueChange={(val) => setTxForm((f) => ({ ...f, qtd: val }))}
+                    placeholder="Qtd (ex.: 100 ou 0,25)"
                     className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                   />
-                  <input
-                    type="text"
-                    inputMode="decimal"
+                  <DecimalInput
+                    emitString
                     required
                     value={txForm.preco}
-                    onChange={(e) => setTxForm((f) => ({ ...f, preco: e.target.value }))}
+                    onValueChange={(val) => setTxForm((f) => ({ ...f, preco: val }))}
                     placeholder="Preço unitário"
                     className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                   />
-                  <input
-                    type="text"
-                    inputMode="decimal"
+                  <DecimalInput
+                    emitString
                     value={txForm.taxas}
-                    onChange={(e) => setTxForm((f) => ({ ...f, taxas: e.target.value }))}
+                    onValueChange={(val) => setTxForm((f) => ({ ...f, taxas: val }))}
                     placeholder="Taxas (R$)"
                     className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                   />
@@ -7170,11 +7951,11 @@ function CarteiraDanilloInner() {
                       <option value="PROJETADO">PROJETADO</option>
                     </select>
                     <input
-                      type="text"
-                      inputMode="decimal"
+                    <DecimalInput
+                      emitString
                       required
                       value={divForm.valor}
-                      onChange={(e) => setDivForm((f) => ({ ...f, valor: e.target.value }))}
+                      onValueChange={(val) => setDivForm((f) => ({ ...f, valor: val }))}
                       placeholder="Valor líquido (R$)"
                       className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                     />
@@ -7438,41 +8219,42 @@ function CarteiraDanilloInner() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                     <div>
                       <label className="text-[10px] uppercase text-slate-400 block mb-1">USD/BRL</label>
-                      <input
-                        type="number"
-                        step="0.01"
+                      <DecimalInput
+                        allowEmpty={false}
+                        min={0.1}
+                        maxDecimals={4}
                         value={settings.usdBrl}
-                        onChange={(e) => setSettings((s) => ({ ...s, usdBrl: safeNum(e.target.value, 5.75) }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, usdBrl: val }))}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
                     <div>
                       <label className="text-[10px] uppercase text-slate-400 block mb-1">IPCA 12m (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
+                      <DecimalInput
+                        allowEmpty={false}
+                        maxDecimals={2}
                         value={settings.ipca12m}
-                        onChange={(e) => setSettings((s) => ({ ...s, ipca12m: safeNum(e.target.value, 4.5) }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, ipca12m: val }))}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
                     <div>
                       <label className="text-[10px] uppercase text-slate-400 block mb-1">CDI a.a. (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
+                      <DecimalInput
+                        allowEmpty={false}
+                        maxDecimals={2}
                         value={settings.cdiAnual}
-                        onChange={(e) => setSettings((s) => ({ ...s, cdiAnual: safeNum(e.target.value, 12.15) }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, cdiAnual: val }))}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
                     <div>
                       <label className="text-[10px] uppercase text-slate-400 block mb-1">IBOV 12m (%)</label>
-                      <input
-                        type="number"
-                        step="0.5"
+                      <DecimalInput
+                        allowEmpty={false}
+                        maxDecimals={2}
                         value={settings.ibov12m}
-                        onChange={(e) => setSettings((s) => ({ ...s, ibov12m: safeNum(e.target.value, 8.5) }))}
+                        onValueChange={(val) => setSettings((s) => ({ ...s, ibov12m: val }))}
                         className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                       />
                     </div>
@@ -7545,14 +8327,13 @@ function CarteiraDanilloInner() {
                         <label className="text-[10px] font-semibold uppercase text-slate-400 block mb-1 truncate">
                           {CLASS_LABELS[classe] || classe}
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="1"
+                        <DecimalInput
+                          allowEmpty={false}
+                          min={0}
+                          max={100}
+                          maxDecimals={2}
                           value={settings.targets?.[classe] ?? 0}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.min(100, safeNum(e.target.value, 0)));
+                          onValueChange={(val) => {
                             setSettings((s) => ({
                               ...s,
                               targets: { ...(s.targets || DEFAULT_TARGETS), [classe]: val }
@@ -7606,13 +8387,22 @@ function CarteiraDanilloInner() {
                   </div>
                   <div>
                     <label className="text-[10px] uppercase text-slate-400 block mb-1">Patrimônio (R$)</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
+                    <DecimalInput
+                      emitString
                       required
                       value={manualSnapForm.total}
-                      onChange={(e) => setManualSnapForm((f) => ({ ...f, total: e.target.value }))}
-                      placeholder="1807,35"
+                      onValueChange={(val) => setManualSnapForm((f) => ({ ...f, total: val }))}
+                      placeholder="1807,35 ou 1807.35"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase text-slate-400 block mb-1">Investido (R$)</label>
+                    <DecimalInput
+                      emitString
+                      value={manualSnapForm.invested}
+                      onValueChange={(val) => setManualSnapForm((f) => ({ ...f, invested: val }))}
+                      placeholder="1829,88 ou 1829.88"
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white tabular-nums"
                     />
                   </div>
