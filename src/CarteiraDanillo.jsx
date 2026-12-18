@@ -33,7 +33,9 @@ import {
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
-  signInAnonymously,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
   signInWithCustomToken,
   onAuthStateChanged
 } from 'firebase/auth';
@@ -347,6 +349,7 @@ function parseSheetDataToMap(text) {
 // ============================================================================
 export default function App() {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -407,40 +410,45 @@ export default function App() {
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  // Autenticação Firebase
+  // Autenticação Firebase (sem login anônimo automático)
   useEffect(() => {
-    if (!auth) return;
+    if (!auth) {
+      setAuthLoading(false);
+      return;
+    }
     let cancelled = false;
-    const initAuth = async () => {
+
+    const initCustomTokenIfPresent = async () => {
       try {
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
         }
       } catch (err) {
-        console.warn('Erro na autenticação:', err);
-        if (db && !cancelled) {
-          showToast('Verifique as regras/Auth do banco na nuvem para salvar dados.', 'warning');
-        }
+        console.warn('Erro ao aplicar token inicial:', err);
       }
     };
-    initAuth();
+    initCustomTokenIfPresent();
 
     let unsubscribe = () => {};
     try {
       unsubscribe = onAuthStateChanged(
         auth,
         (nextUser) => {
-          if (!cancelled) setUser(nextUser);
+          if (!cancelled) {
+            setUser(nextUser);
+            setAuthLoading(false);
+          }
         },
         (err) => {
           console.warn('Erro no listener de auth:', err);
+          if (!cancelled) setAuthLoading(false);
         }
       );
     } catch (err) {
       console.warn('Falha ao registrar onAuthStateChanged:', err);
+      if (!cancelled) setAuthLoading(false);
     }
+
     return () => {
       cancelled = true;
       try {
@@ -449,6 +457,39 @@ export default function App() {
         // ignora
       }
     };
+  }, []);
+
+  const handleGoogleLogin = useCallback(async () => {
+    if (!auth) {
+      showToast('Firebase Auth não configurado.', 'error');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, provider);
+      showToast('Login com Google realizado!', 'success');
+    } catch (err) {
+      console.warn('Erro no login Google:', err);
+      showToast('Não foi possível entrar com o Google.', 'warning');
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [showToast]);
+
+  const handleGoogleLogout = useCallback(async () => {
+    if (!auth) return;
+    setAuthLoading(true);
+    try {
+      await signOut(auth);
+      showToast('Você saiu da conta Google.', 'success');
+    } catch (err) {
+      console.warn('Erro ao sair:', err);
+      showToast('Erro ao sair da conta.', 'error');
+    } finally {
+      setAuthLoading(false);
+    }
   }, [showToast]);
 
   // Listeners Firestore
@@ -2082,6 +2123,28 @@ export default function App() {
               <span className="px-3.5 py-2 rounded-full bg-slate-800/80 border border-slate-700 text-slate-300 font-mono">
                 IPCA: <strong className="text-cyan-400">{fmtPct(ipca12m)}</strong>
               </span>
+              {auth && (
+                user ? (
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={handleGoogleLogout}
+                    className="px-3.5 py-2 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition disabled:opacity-50"
+                    title={user.email || user.uid}
+                  >
+                    Sair ({user.email ? user.email.split('@')[0] : 'Google'})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={handleGoogleLogin}
+                    className="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition disabled:opacity-50"
+                  >
+                    {authLoading ? 'Entrando...' : 'Entrar com Google'}
+                  </button>
+                )
+              )}
             </div>
           </div>
 
@@ -3281,15 +3344,38 @@ export default function App() {
                   <p className="text-xs mt-1 font-mono">
                     Banco em nuvem:{' '}
                     {db && user ? (
-                      <span className="text-emerald-400">Conectado (salva entre deploys)</span>
+                      <span className="text-emerald-400">
+                        Conectado ({user.email || user.uid})
+                      </span>
                     ) : db ? (
-                      <span className="text-amber-400">Autenticando...</span>
+                      <span className="text-amber-400">Deslogado — entre com o Google para sincronizar</span>
                     ) : (
                       <span className="text-rose-400">Não configurado (adicione VITE_FIREBASE_* na Vercel)</span>
                     )}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {auth && (
+                    user ? (
+                      <button
+                        type="button"
+                        disabled={authLoading}
+                        onClick={handleGoogleLogout}
+                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold disabled:opacity-50"
+                      >
+                        Sair da Conta
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={authLoading}
+                        onClick={handleGoogleLogin}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        Entrar com Google
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
                     disabled={syncingFx}
