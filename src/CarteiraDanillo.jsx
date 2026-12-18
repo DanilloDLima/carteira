@@ -639,7 +639,9 @@ function computeGordonValuation(item, settings) {
     : false;
 
   let verdict = 'NEUTRO';
-  if (margemBazin >= 0.2 && (!hasRoe || passaFiltroGordon)) {
+  if (precoTetoBazin <= 0) {
+    verdict = 'SEM TETO';
+  } else if (margemBazin >= 0.2 && (!hasRoe || passaFiltroGordon)) {
     verdict = 'FORTE COMPRA';
   } else if (margemBazin >= 0) {
     verdict = 'COMPRA';
@@ -2733,6 +2735,41 @@ function CarteiraDanilloInner() {
     if (bondFilter === 'LONGO_PRAZO') return bondRows.filter((b) => !b.metrics.isReserva);
     return bondRows;
   }, [bondRows, bondFilter]);
+
+  // Base de ativos enriquecida em BRL com cálculo de lucro, rentabilidade e status de Preço-Teto
+  const enrichedAssetsBase = useMemo(() => {
+    const rate = safeNum(settings.usdBrl, 5.75);
+    return assets.map((a) => {
+      const qtd = safeNum(a.qtd, 0);
+      const pm = safeNum(a.pm, 0);
+      const atual = safeNum(a.atual, pm);
+      const dy = safeNum(a.dy, 0);
+      const teto = safeNum(a.teto, 0);
+      const moeda = a.moeda || (USD_CLASSES.has(a.classe) ? 'USD' : 'BRL');
+      const mult = moeda === 'USD' ? rate : 1;
+      const custoBRL = qtd * pm * mult;
+      const valorBRL = qtd * atual * mult;
+      const lucroBRL = valorBRL - custoBRL;
+      const rentabPct = custoBRL > 0 ? (lucroBRL / custoBRL) * 100 : 0;
+      const rendaAnualBRL = valorBRL * (dy / 100);
+      let statusTeto = 'NEUTRO';
+      if (teto > 0 && atual > 0) {
+        statusTeto = atual <= teto ? 'COMPRA' : 'ACIMA';
+      }
+      return {
+        ...a,
+        qtd,
+        pm,
+        atual,
+        dy,
+        teto,
+        moeda,
+        custoBRL,
+        valorBRL,
+        lucroBRL,
+        rentabPct,
+        rendaAnualBRL,
+        statusTeto
       };
     });
   }, [assets, settings.usdBrl]);
@@ -2811,6 +2848,15 @@ function CarteiraDanilloInner() {
       exposicaoUsdBRL: scopedAssets.filter((a) => a.moeda === 'USD').reduce((s, a) => s + a.valorBRL, 0)
     };
   }, [enrichedAssets, selectedBroker, selectedClass, bondRows]);
+
+  // Lista filtrada e ordenada para a tabela de posições consolidadas
+  const filteredAssets = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = enrichedAssets.filter((a) => {
+      if (selectedBroker !== 'TODAS' && a.corretora !== selectedBroker) return false;
+      if (selectedClass !== 'TODAS' && a.classe !== selectedClass) return false;
+      if (q) {
+        const hay = `${a.ticker || ''} ${a.classe || ''} ${a.corretora || ''} ${a.setor || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -3136,7 +3182,7 @@ function CarteiraDanilloInner() {
             : msBazin;
         const tetoRank =
           criterio === 'conservador' ? v.calc.tetoConservador : v.calc.precoTetoBazin;
-        const passaMs = msBazin >= msMinAcoes;
+        const passaMs = v.calc.precoTetoBazin > 0 && msBazin >= msMinAcoes;
         const passaDy = !hasDyMinAcoes || v.calc.dyProjPct >= dyMinAcoes;
         const passaRoe = !exigirRoe || v.calc.hasRoe;
         const passaGordon =
@@ -3214,7 +3260,7 @@ function CarteiraDanilloInner() {
     const allFiis = fiiValuationRows.filter((f) => f.cotacao > 0);
     const eligibleFiis = allFiis
       .filter((f) => {
-        if (hasMsMinFiis && f.calc.margemPct < msMinFiis) return false;
+        if (hasMsMinFiis && (f.calc.precoTeto <= 0 || f.calc.margemPct < msMinFiis)) return false;
         if (hasDyMinFiis && f.calc.dyProjPct < dyMinFiis) return false;
         if (hasPvpMaxFiis && f.calc.hasPvp && f.calc.pvpVal > pvpMaxFiis) return false;
         return true;
@@ -3839,6 +3885,8 @@ function CarteiraDanilloInner() {
       showToast('Informe o ticker da empresa.', 'warning');
       return;
     }
+    const payoutParsed = parseOptionalRatio(valForm.payout);
+    const roeParsed = parseOptionalRatio(valForm.roe);
     const obj = {
       id: editingValId || generateId('val'),
       ticker,
@@ -3846,8 +3894,8 @@ function CarteiraDanilloInner() {
       cotacao: parseLocaleNumber(valForm.cotacao, 0),
       lucroProj: parseLocaleNumber(valForm.lucroProj, 0),
       papeis: parseLocaleNumber(valForm.papeis, 1),
-      payout: parseLocaleNumber(valForm.payout, 0.5),
-      roe: parseLocaleNumber(valForm.roe, 0.15),
+      payout: payoutParsed !== '' ? payoutParsed : 0.5,
+      roe: roeParsed, // opcional!
       dyExigido: parseLocaleNumber(valForm.dyExigido, safeNum(settings.dyExigidoBazin, 6.0))
     };
     const next = editingValId
@@ -3856,14 +3904,15 @@ function CarteiraDanilloInner() {
     setValuationItems(next);
     persistDoc('valuation', { items: next }, `${ticker} salvo no Valuation!`);
     setEditingValId(null);
+    setStockLookupHint('');
     setValForm({
       ticker: '',
-      setor: 'Bancos',
+      setor: '',
       cotacao: '',
       lucroProj: '',
       papeis: '',
-      payout: '0.5',
-      roe: '0.18',
+      payout: '',
+      roe: '',
       dyExigido: String(settings.dyExigidoBazin || 6)
     });
   };
@@ -3878,11 +3927,11 @@ function CarteiraDanilloInner() {
     const obj = {
       id: editingFiiId || generateId('fii'),
       ticker,
-      segmento: fiiForm.segmento.trim() || 'Tijolo',
+      segmento: fiiForm.segmento.trim() || 'FII',
       cotacao: parseLocaleNumber(fiiForm.cotacao, 0),
       divMensalProj: parseLocaleNumber(fiiForm.divMensalProj, 0),
-      dyAlvo: parseLocaleNumber(fiiForm.dyAlvo, safeNum(settings.dyAlvoFii, 9.5)),
-      pvp: parseLocaleNumber(fiiForm.pvp, 1.0)
+      dyAlvo: parseOptionalNumber(fiiForm.dyAlvo), // opcional!
+      pvp: parseOptionalNumber(fiiForm.pvp) // opcional!
     };
     const next = editingFiiId
       ? fiiValuationItems.map((f) => (f.id === editingFiiId ? obj : f))
@@ -3890,13 +3939,14 @@ function CarteiraDanilloInner() {
     setFiiValuationItems(next);
     persistDoc('fiis_valuation', { items: next }, `${ticker} salvo nos FIIs!`);
     setEditingFiiId(null);
+    setFiiLookupHint('');
     setFiiForm({
       ticker: '',
-      segmento: 'Shopping',
+      segmento: '',
       cotacao: '',
       divMensalProj: '',
-      dyAlvo: String(settings.dyAlvoFii || 9.5),
-      pvp: '1.0'
+      dyAlvo: '',
+      pvp: ''
     });
   };
 
